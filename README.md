@@ -190,5 +190,3 @@ MIT License — see [LICENSE](LICENSE) for details.
 > **DeepLogTrace** — See beyond the logs. Trace to the root, locally. 🌱
 
 ---
-
-需要我把这份 README 直接提交到你的仓库，或者补充完整的 `requirements.txt`、目录骨架和启动脚本吗？😊
