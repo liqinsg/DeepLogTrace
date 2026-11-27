@@ -114,20 +114,41 @@ streamlit run app/dashboard.py
 
 ```
 DeepLogTrace/
-├── app/
-│   ├── dashboard.py          # Streamlit UI
-│   └── api.py                # FastAPI service layer
+├── .gitignore
+├── README.md
+├── LICENSE
+├── requirements.txt
+├── setup.py
+├── start.sh
+├── config/
+│   ├── __init__.py
+│   └── settings.py
 ├── src/
+│   ├── __init__.py
 │   ├── ingestion.py          # Log parsing & loading
 │   ├── embedding.py          # Vectorization (MPS/MLX)
-│   ├── anomaly.py            # Autoencoder & detection models
+│   ├── anomaly.py            # Autoencoder anomaly detection
 │   ├── search.py             # Semantic search engine
-│   └── llm_analyzer.py       # Local LLM integration
-├── models/                   # Model weights & configs
-├── data/                     # Log files & vector database
-├── requirements.txt
-├── start.sh
-└── README.md
+│   ├── llm_analyzer.py       # Local LLM root-cause analysis
+│   └── utils.py              # Helpers & device management
+├── app/
+│   ├── __init__.py
+│   ├── dashboard.py         # Streamlit UI
+│   └── api.py                # FastAPI service layer
+├── data/
+│   ├── logs/                 # Place your log files here
+│   └── vector_db/            # ChromaDB persistence
+├── models/
+│   ├── __init__.py
+│   └── model_config.py       # Model paths & quantization settings
+├── tests/
+│   ├── __init__.py
+│   ├── test_ingestion.py
+│   └── test_embedding.py
+└── docs/
+    ├── architecture.md
+    └── usage.md
+
 ```
 
 ---
