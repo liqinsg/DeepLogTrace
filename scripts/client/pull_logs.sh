@@ -1,9 +1,9 @@
 #!/bin/bash
 # ============================================================
 # 💻  CLIENT-SIDE ONLY — Run on MacBook
-# 可用名称: cnn  → ~/projects/ai_training_cnn
-#          gemini → ~/projects/gemini_ai
-#          oanda  → ~/projects/forex_oanda_v7
+# 可用名称: cnn   → /home/ubuntu/projects/ai_training_cnn
+#          gemini → /home/ubuntu/projects/gemini_ai
+#          oanda  → /home/ubuntu/projects/forex_oanda_v7
 # 用法: ./scripts/client/pull_logs.sh <user@server> <名称>
 # 示例: ./scripts/client/pull_logs.sh ubuntu@arm cnn
 # ============================================================
@@ -12,26 +12,19 @@ set -e
 
 SSH_KEY="$HOME/.ssh/oracle.pem"
 
-# ── 名称映射表 ──────────────────────────────────────────────────
-declare -A NAME_MAP=(
-    ["cnn"]="$HOME/projects/ai_training_cnn"
-    ["gemini"]="$HOME/projects/gemini_ai"
-    ["oanda"]="$HOME/projects/forex_oanda_v7"
-)
-
 # ── 参数检查 ───────────────────────────────────────────────────
 if [ $# -ne 2 ]; then
     echo ""
     echo "╔══════════════════════════════════════════════════════════╗"
-    echo "║   💻  DEEPLOGTRACE — 名称简化版                            ║"
+    echo "║   💻  DEEPLOGTRACE — 远程打包→拉取→覆盖更新              ║"
     echo "╚══════════════════════════════════════════════════════════╝"
     echo ""
     echo "🔑 SSH密钥: $SSH_KEY"
     echo ""
-    echo "可用名称:"
-    echo "  cnn   → ~/projects/ai_training_cnn"
-    echo "  gemini → ~/projects/gemini_ai"
-    echo "  oanda  → ~/projects/forex_oanda_v7"
+    echo "可用名称（服务器端路径）:"
+    echo "  cnn   → /home/ubuntu/projects/ai_training_cnn"
+    echo "  gemini → /home/ubuntu/projects/gemini_ai"
+    echo "  oanda  → /home/ubuntu/projects/forex_oanda_v7"
     echo ""
     echo "用法: ./scripts/client/pull_logs.sh <user@server> <名称>"
     echo "示例: ./scripts/client/pull_logs.sh ubuntu@arm cnn"
@@ -47,14 +40,24 @@ fi
 SERVER_ADDR="$1"
 INPUT_NAME="$2"
 
-# ── 名称解析 ───────────────────────────────────────────────────
-if [[ -z "${NAME_MAP[$INPUT_NAME]}" ]]; then
-    echo "❌ 未知名称: $INPUT_NAME"
-    echo "可用名称: cnn, gemini, oanda"
-    exit 1
-fi
+# ── 名称映射 — 服务器端绝对路径 ────────────────────────────────
+case "$INPUT_NAME" in
+    cnn)
+        SERVER_DATA_DIR="/home/ubuntu/projects/ai_training_cnn"
+        ;;
+    gemini)
+        SERVER_DATA_DIR="/home/ubuntu/projects/gemini_ai"
+        ;;
+    oanda)
+        SERVER_DATA_DIR="/home/ubuntu/projects/forex_oanda_v7"
+        ;;
+    *)
+        echo "❌ 未知名称: $INPUT_NAME"
+        echo "可用名称: cnn, gemini, oanda"
+        exit 1
+        ;;
+esac
 
-SERVER_DATA_DIR="${NAME_MAP[$INPUT_NAME]}"
 ARCHIVE_NAME="deeplogtrace_archive.tar.gz"
 SERVER_TMP_ARCHIVE="/tmp/${ARCHIVE_NAME}"
 LOCAL_DATA_DIR="./data/raw"
@@ -68,7 +71,7 @@ echo ""
 echo "🔑 SSH密钥:    $SSH_KEY"
 echo "🖥️  服务器:      $SERVER_ADDR"
 echo "📛 名称:         $INPUT_NAME"
-echo "📂 路径:         $SERVER_DATA_DIR"
+echo "📂 服务器路径:   $SERVER_DATA_DIR"
 echo "📦 远程临时包:  $SERVER_TMP_ARCHIVE"
 echo "💻 本地目录:    $LOCAL_DATA_DIR/$TARGET_NAME/"
 echo "📌 策略:        服务器手动清理 · MacBook永久备份 · 覆盖不重复"
