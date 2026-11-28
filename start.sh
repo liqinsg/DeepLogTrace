@@ -5,7 +5,7 @@
 # =====================================================
 
 set -e  # Exit on error
-
+source ~/projects/DeepLogTrace/venv/bin/activate
 # ── Color output ─────────────────────────────────────
 BOLD="\033[1m"
 GREEN="\033[32m"
