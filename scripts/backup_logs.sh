@@ -6,7 +6,6 @@ set -euo pipefail
 # 用法: ./scripts/backup_logs.sh [--server <user@host>] [--project <name>|all]
 # 示例: ./scripts/backup_logs.sh --server ubuntu@arm --project cnn
 #       ./scripts/backup_logs.sh --project all
-#       ./scripts/backup_logs.sh --server dev@server --project oanda
 # ============================================================
 
 # ── 默认值 ─────────────────────────────────────────────────────
@@ -20,6 +19,7 @@ declare -A PROJECT_PATHS=(
     ["cnn"]="/home/ubuntu/projects/ai_training_cnn/logs"
     ["gemini"]="/home/ubuntu/projects/gemini_ai/logs"
     ["oanda"]="/home/ubuntu/projects/forex_oanda_v7/logs"
+    ["mc"]="/home/ubuntu/projects/fx_monte_carlo/mc_results"
 )
 
 # ── 解析命令行参数 ────────────────────────────────────────────
@@ -38,13 +38,14 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            echo "用法: $0 [--server <user@host>] [--project <cnn|gemini|oanda|all>] [--dry-run]"
+            echo "用法: $0 [--server <user@host>] [--project <cnn|gemini|oanda|mc|all>] [--dry-run]"
             echo ""
             echo "项目列表:"
             echo "  cnn      → ai_training_cnn/logs"
             echo "  gemini   → gemini_ai/logs"
             echo "  oanda    → forex_oanda_v7/logs"
-            echo "  all      → 全部三个项目"
+            echo "  mc       → fx_monte_carlo/mc_results"
+            echo "  all      → 全部四个项目"
             exit 0
             ;;
         *)
@@ -73,7 +74,7 @@ if [[ "$PROJECT" == "all" ]]; then
 else
     if [[ -z "${PROJECT_PATHS[$PROJECT]:-}" ]]; then
         echo "❌ 未知项目: $PROJECT" >&2
-        echo "可用项目: cnn, gemini, oanda, all" >&2
+        echo "可用项目: cnn, gemini, oanda, mc, all" >&2
         exit 1
     fi
     BACKUP_PATHS+=("${PROJECT_PATHS[$PROJECT]}")
@@ -106,7 +107,7 @@ echo ""
 for REMOTE_PATH in "${BACKUP_PATHS[@]}"; do
     echo "━━━ 正在同步: $REMOTE_PATH"
     
-    # 去掉路径中的 /home/ubuntu/projects/ 等前缀，直接用项目名作为本地目录名
+    # 提取项目名作为本地目录名
     BASENAME=$(basename "$(dirname "$REMOTE_PATH")")/$(basename "$REMOTE_PATH")
     
     rsync -avzR ${DRY_RUN:+--dry-run} \

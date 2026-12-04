@@ -83,6 +83,22 @@ source venv/bin/activate
 - `3` — 同时启动两者（推荐）
 - `0` — 退出
 
+### Docker
+
+Docker Compose runs the API and Streamlit as separate services:
+
+```bash
+docker compose up --build
+```
+
+- Dashboard: [http://localhost:8501](http://localhost:8501)
+- API docs: [http://localhost:8123/docs](http://localhost:8123/docs)
+- Stop: `docker compose down` (persistent data and model cache are retained)
+- To change the host ports, set `STREAMLIT_PORT` and/or `API_PORT`.
+- Stop services started with `./start.sh` before using the default ports, or run alongside them with `STREAMLIT_PORT=18501 API_PORT=18123 docker compose up --build`.
+
+The containers use CPU inference. Docker Desktop on macOS cannot pass Apple Metal/MPS or MLX through to Linux containers; run `./start.sh` directly on Apple Silicon to use MLX. The current `app/dashboard.py` is an empty scaffold, so the Streamlit service will show a blank page until the dashboard UI is implemented.
+
 ---
 
 ## 📦 数据传输流程（服务器 → MacBook）

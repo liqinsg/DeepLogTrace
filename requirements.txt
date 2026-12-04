@@ -19,8 +19,8 @@ sentence-transformers>=2.7.0
 scikit-learn>=1.4.0
 
 # MLX — Apple Silicon native acceleration
-mlx>=0.15.0
-mlx-lm>=0.15.0
+mlx>=0.15.0; platform_system == "Darwin" and platform_machine == "arm64"
+mlx-lm>=0.15.0; platform_system == "Darwin" and platform_machine == "arm64"
 
 # Vector Database
 chromadb>=0.4.0
