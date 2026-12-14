@@ -1,0 +1,5 @@
+date,event_name,currency_group,affected_pairs,pre_lock_minutes,resume_minutes,source,status
+,EXAMPLE_PLACEHOLDER_NOT_REAL_EVENT,jpy,USD_JPY;EUR_JPY;GBP_JPY;AUD_JPY,30,60,none_offline,placeholder_no_source
+,EXAMPLE_PLACEHOLDER_NOT_REAL_EVENT,eur,EUR_USD;EUR_JPY;EUR_GBP;EUR_CHF,30,60,none_offline,placeholder_no_source
+,EXAMPLE_PLACEHOLDER_NOT_REAL_EVENT,gbp,GBP_USD;GBP_JPY;GBP_CHF,30,60,none_offline,placeholder_no_source
+,EXAMPLE_PLACEHOLDER_NOT_REAL_EVENT,commodity,AUD_USD;NZD_USD;USD_CAD,15,30,none_offline,placeholder_no_source

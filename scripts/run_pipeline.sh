@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# =============================================================================
+# run_pipeline.sh — F3-1 一键管线（取数 → 处理 → 校验 → 规则产物 → 周报）
+#
+# 用法（仓库根目录执行）：
+#   bash scripts/run_pipeline.sh
+#   ./venv/bin/python tests/test_mc_alignment_core.py      # 单测（6/6，管线外单独运行）
+#
+# 预留参数（暂不生效，如实说明）：
+#   可选 --start YYYY-MM-DD --end YYYY-MM-DD 为后续日期过滤预留；当前各分析脚本
+#   不接受日期参数，本脚本不解析、不过滤日期，传入时仅打印提示并按全量数据运行。
+#
+# 步骤：
+#   ① analyze_trades.py            原始交易日志 → ai_training_cnn 汇总/明细
+#   ② validate_dataset.py           数据集质量校验（FAIL 非零退出；WARN 不阻断）
+#   ③ build_instrument_map.py       品种归一化映射 config/instrument_map.csv
+#   ④ mc_trade_full_analysis.py     MC 信号 × 交易对齐 → mc_trade_full_report.csv + summary_*.csv
+#   ⑤ verify_alignment_summaries.py 汇总表复算比对（ALL CHECKS PASSED 才通过）
+#   ⑥ audit_alignment.py            分层抽样审计 + AUDIT.md
+#   ⑦ shadow 对账（可选）            scripts/parse_shadow_logs.py 存在则运行，否则 WARN 跳过
+#   ⑧ 规则产物（可选，存在则运行）：
+#        build_rules_direction_filter.py  F3-3 R1-L1 方向/置信过滤对比
+#        build_rules_drawdown_breaker.py  F3-5 R3 回撤熔断模拟
+#        build_weekly_report.py           F3-2 最新完整周周报
+#
+# 口径：D2 闭合样本 = is_active==False 且 exit_reason ∈ {TP,SL}；规则脚本自检
+# 闭合 n=7,609、closed_pl 合计 ≈ 51,865.54 SGD（允许浮点尾差）。
+# 不执行 git commit；不开发 R1-L2 高频择时与任何下单/交易执行功能。
+# =============================================================================
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+PY="$ROOT/venv/bin/python"
+
+# 预留日期参数：当前不解析
+if [ "$#" -gt 0 ]; then
+  echo "NOTE: 收到参数 $*；--start/--end 为预留项，当前脚本不解析、不过滤日期，按全量数据运行。"
+fi
+
+run_required() {
+  local name="$1"; local script="$2"
+  echo "=== ${name}: ${script} ==="
+  if [ ! -f "${ROOT}/${script}" ]; then
+    echo "❌ 必需脚本缺失: ${script}（管线终止，非零退出）"
+    exit 1
+  fi
+  if ! "${PY}" "${ROOT}/${script}"; then
+    echo "❌ 步骤失败: ${script}（Python 非零退出，管线终止）"
+    exit 1
+  fi
+}
+
+run_optional() {
+  local name="$1"; local script="$2"
+  echo "=== ${name}: ${script} ==="
+  if [ ! -f "${ROOT}/${script}" ]; then
+    echo "WARN: ${script} 缺失，跳过该步骤（不阻断管线）"
+    return 0
+  fi
+  if ! "${PY}" "${ROOT}/${script}"; then
+    echo "❌ 可选步骤失败: ${script}（非零退出，管线终止）"
+    exit 1
+  fi
+}
+
+echo "########## F3 一键管线启动（ROOT=${ROOT}） ##########"
+
+run_required "① analyze_trades.py 原始交易汇总"            "scripts/analyze_trades.py"
+run_required "② validate_dataset.py 数据集质量校验"         "scripts/validate_dataset.py"
+run_required "③ build_instrument_map.py 品种映射表"         "scripts/build_instrument_map.py"
+run_required "④ mc_trade_full_analysis.py MC×交易对齐分析"  "scripts/mc_trade_full_analysis.py"
+run_required "⑤ verify_alignment_summaries.py 汇总复算校验"  "scripts/verify_alignment_summaries.py"
+run_required "⑥ audit_alignment.py 对齐抽样审计"            "scripts/audit_alignment.py"
+
+# ⑦ shadow 对账：并行片 A 负责 parse_shadow_logs.py；不存在时 WARN 跳过，仍 exit 0
+run_optional "⑦ shadow 对账（可选）" "scripts/parse_shadow_logs.py"
+
+# ⑧ 规则产物：脚本存在则依次运行，缺失仅告警跳过
+run_optional "⑧a F3-3 R1-L1 方向/置信过滤"  "scripts/build_rules_direction_filter.py"
+run_optional "⑧b F3-5 R3 回撤熔断模拟"      "scripts/build_rules_drawdown_breaker.py"
+run_optional "⑧c F3-2 周报生成器"            "scripts/build_weekly_report.py"
+
+echo "########## 管线全部步骤结束 ##########"
+echo "单测（手动执行，非管线内步骤）: ./venv/bin/python tests/test_mc_alignment_core.py"

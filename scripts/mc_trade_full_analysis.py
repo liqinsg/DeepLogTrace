@@ -1,301 +1,324 @@
 #!/usr/bin/env python3
 """
-=== MC Signal × Trade Full Analysis System ===
-功能：
-  ✅ 置信度分层分析 (Low/Med/High)
-  ✅ 方向对齐胜率/盈亏贡献
-  ✅ Fib区盈亏矩阵 + 风险区识别
-  ✅ 币种/出场原因/持仓时间分析
-  ✅ 高置信回测：只做高置信的假想P&L
-  ✅ 连续亏损/盈利序列检测
-  ✅ 输出CSV明细报告
+mc_trade_full_analysis.py — F2-1 修复版：MC 信号 × 全部交易的完整对齐分析
+
+修复要点（F2-1）：
+  · 删除重复的第二个 `if __name__ == "__main__"` 块
+  · 不再依赖根目录手工 trades.csv，直接读取 all_trades.parquet
+  · 品种归一化、信号匹配、置信分档统一走共享引擎 mc_alignment_core.py（F2-2）
+
+用法（仓库根目录）：
+  python scripts/mc_trade_full_analysis.py
+  python scripts/mc_trade_full_analysis.py --trades data/processed/ai_training_cnn/all_trades.parquet
+
+输出：
+  明细 data/processed/mc/mc_trade_full_report.csv（每笔交易 + 对齐列）
+  汇总 data/processed/mc/summary_*.csv（8 个分析模块的落盘结果）
 """
 
-import pandas as pd
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
 import numpy as np
-from datetime import datetime, timedelta
-import sys, os
+import pandas as pd
 
-# ═══════════════════════════════════════════════════════════
-# 配置区
-# ═══════════════════════════════════════════════════════════
-MC_REPORT = "mc_analysis_report.csv"
-THRESHOLD_HIGH = 0.55    # ≥55% = 高置信
-THRESHOLD_MED  = 0.45    # 45%-55% = 中置信
-THRESHOLD_LOW  = 0.30    # <30% = 低置信
+from mc_alignment_core import (
+    ROOT,
+    DEFAULT_MC_REPORT,
+    DEFAULT_TRADES,
+    THRESHOLD_HIGH,
+    align_trades,
+    attach_instrument_group,
+    load_mc_signals,
+    load_trades,
+)
 
-# ═══════════════════════════════════════════════════════════
-# 加载MC信号库
-# ═══════════════════════════════════════════════════════════
-def load_mc_signals():
-    if not os.path.exists(MC_REPORT):
-        print(f"❌ 找不到 {MC_REPORT} → 先运行 MC 历史分析")
-        sys.exit(1)
-    df = pd.read_csv(MC_REPORT)
-    df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
-    df["pair_short"] = df["pair"].str.replace("=X", "", regex=False).str.replace("_", "", regex=False)
-    print(f"✅ MC信号库: {len(df)} 条 | {df['timestamp'].min().date()} → {df['timestamp'].max().date()}")
-    return df
+OUT_DIR = ROOT / "data" / "processed" / "mc"
 
-# ═══════════════════════════════════════════════════════════
-# 信号匹配引擎
-# ═══════════════════════════════════════════════════════════
-def normalize_pair(pair):
-    return str(pair).upper().replace("_", "")
+# 持仓时长分桶（小时），与策略短线特征匹配
+HOLD_BUCKETS = [(-np.inf, 2, "<2h"), (2, 6, "2-6h"), (6, 12, "6-12h"), (12, np.inf, ">12h")]
 
-def find_mc_signal(mc_df, pair, open_time):
-    p_short = normalize_pair(pair)
-    mask = mc_df["pair_short"].str.upper() == p_short
-    if not mask.any():
-        return None
-    pair_df = mc_df[mask].copy()
-    open_dt = pd.to_datetime(open_time, utc=True)
-    t_mask = pair_df["timestamp"] <= open_dt
-    if not t_mask.any():
-        idx = pair_df["timestamp"].idxmin()
-    else:
-        idx = pair_df[t_mask]["timestamp"].idxmax()
-    return pair_df.loc[idx]
 
-def confidence_band(score):
-    if score >= THRESHOLD_HIGH: return "HIGH"
-    if score >= THRESHOLD_MED:  return "MEDIUM"
-    if score >= THRESHOLD_LOW:  return "LOW"
-    return "VERY_LOW"
+def hold_bucket(hours: float) -> str:
+    if pd.isna(hours):
+        return "unknown"
+    for lo, hi, label in HOLD_BUCKETS:
+        if lo <= hours < hi:
+            return label
+    return "unknown"
 
-# ═══════════════════════════════════════════════════════════
-# 主分析函数
-# ═══════════════════════════════════════════════════════════
-def analyze(trades_df, mc_df):
-    results = []
-    for _, t in trades_df.iterrows():
-        sig = find_mc_signal(mc_df, t["instrument"], t["open_time"])
-        open_dt = pd.to_datetime(t["open_time"], utc=True)
-        close_dt = pd.to_datetime(t["close_time"], utc=True)
-        duration = close_dt - open_dt
-        minutes = duration.total_seconds() / 60
-        
-        r = dict(t)
-        r["open_time_utc"] = open_dt
-        r["close_time_utc"] = close_dt
-        r["hold_minutes"] = round(minutes, 1)
-        
-        if sig is None:
-            r.update({
-                "mc_found": False, "mc_confidence": np.nan, "mc_direction": None,
-                "mc_fib_zone": None, "mc_verdict": None, "direction_match": np.nan,
-                "confidence_band": "NO_DATA"
-            })
+
+# ─── 分析模块 ─────────────────────────────────────────────────────
+def agg_block(df: pd.DataFrame, key: str) -> pd.DataFrame:
+    g = df.groupby(key, dropna=False).agg(
+        trades=("realized_pl", "count"),
+        win_rate_pct=("win", lambda s: round(s.mean() * 100, 2)),
+        avg_pl=("realized_pl", lambda s: round(s.mean(), 2)),
+        total_pl=("realized_pl", lambda s: round(s.sum(), 2)),
+    )
+    return g.sort_values("total_pl", ascending=False).reset_index()
+
+
+def report_band(aligned: pd.DataFrame) -> pd.DataFrame:
+    order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "VERY_LOW": 3, "NO_DATA": 4}
+    g = agg_block(aligned, "confidence_band")
+    g["_o"] = g["confidence_band"].map(order).fillna(9)
+    return g.sort_values("_o").drop(columns="_o")
+
+
+def report_direction(aligned: pd.DataFrame) -> pd.DataFrame:
+    matched = aligned[aligned["mc_found"]].copy()
+    g = agg_block(matched, "direction_match")
+    g["direction_match"] = g["direction_match"].map({True: "aligned", False: "counter"})
+    return g
+
+
+def report_fib(aligned: pd.DataFrame) -> pd.DataFrame:
+    return agg_block(aligned[aligned["mc_found"]], "mc_fib_zone")
+
+
+def report_pair(aligned: pd.DataFrame) -> pd.DataFrame:
+    return agg_block(aligned, "instrument")
+
+
+def report_hold(aligned: pd.DataFrame) -> pd.DataFrame:
+    d = aligned[aligned["close_time"].notna()].copy()
+    d["open_hours"] = (d["close_time"] - d["open_time"]).dt.total_seconds() / 3600
+    d["hold_bucket"] = d["open_hours"].apply(hold_bucket)
+    g = agg_block(d, "hold_bucket")
+    order = {label: i for i, (_, _, label) in enumerate(HOLD_BUCKETS)}
+    order["unknown"] = 9
+    g["_o"] = g["hold_bucket"].map(order)
+    return g.sort_values("_o").drop(columns="_o")
+
+
+def report_exit(aligned: pd.DataFrame) -> pd.DataFrame:
+    return agg_block(aligned, "exit_reason")
+
+
+def report_counterfactual(aligned: pd.DataFrame) -> dict:
+    """反事实：高置信 + 信号同向 + 有边际子集 vs 全量。
+    total_pl 为描述性口径（含 ACTIVE 浮动）；closed_total_pl 为 TP/SL 闭合口径（风控主口径，D2 2026-12-14）。"""
+    d = aligned
+    closed = d["closed_pl"] if "closed_pl" in d.columns else pd.Series(dtype=float)
+    total = dict(
+        trades=len(d),
+        total_pl=round(d["realized_pl"].sum(), 2),
+        closed_total_pl=round(closed.sum(), 2),
+        win_rate_pct=round(d["win"].mean() * 100, 2),
+    )
+    filtered = d[d["high_confidence"] & d["direction_match"] & d["has_edge"]]
+    subset = dict(
+        trades=len(filtered),
+        total_pl=round(filtered["realized_pl"].sum(), 2),
+        closed_total_pl=round(filtered["closed_pl"].sum(), 2) if "closed_pl" in filtered else None,
+        win_rate_pct=round(filtered["win"].mean() * 100, 2) if len(filtered) else None,
+    )
+    counter = d[d["mc_found"] & ~(d["high_confidence"] & d["direction_match"])]
+    counter_block = dict(
+        trades=len(counter),
+        total_pl=round(counter["realized_pl"].sum(), 2),
+        closed_total_pl=round(counter["closed_pl"].sum(), 2) if "closed_pl" in counter else None,
+        win_rate_pct=round(counter["win"].mean() * 100, 2) if len(counter) else None,
+    )
+    return {
+        "all_trades": total,
+        "high_conf_aligned_edge_only": subset,
+        "remaining_trades": counter_block,
+        "threshold_high_confidence": THRESHOLD_HIGH,
+        "pl_convention": "closed_total_pl = TP/SL realized only (primary); total_pl includes ACTIVE floating (descriptive)",
+    }
+
+
+def _streak_and_dd(sub: pd.DataFrame) -> dict:
+    """单账户子集：最长连亏（pl<0）与最大金额回撤（权益曲线峰值回撤）。"""
+    if sub.empty:
+        return {"trades": 0}
+    longest = run = 0
+    for p in sub["realized_pl"]:
+        if p < 0:
+            run += 1
+            longest = max(longest, run)
         else:
-            dir_match = (
-                (t["direction"].upper() == "LONG" and sig["argmax"] == "UP") or
-                (t["direction"].upper() == "SHORT" and sig["argmax"] == "DOWN")
-            )
-            conf = round(sig["edge_value"], 4)
-            r.update({
-                "mc_found": True, "mc_confidence": conf, "mc_direction": sig["argmax"],
-                "mc_fib_zone": sig["fib_zone"], "mc_verdict": sig["verdict"],
-                "direction_match": dir_match, "confidence_band": confidence_band(conf)
-            })
-        results.append(r)
-    
-    df = pd.DataFrame(results)
-    df["win"] = df["realized_pl"] > 0
-    return df
+            run = 0
+    cum = sub["realized_pl"].cumsum()
+    return {
+        "trades": int(len(sub)),
+        "total_pl": round(float(sub["realized_pl"].sum()), 2),
+        "max_drawdown_pl": round(float((cum.cummax() - cum).max()), 2),
+        "max_loss_streak": int(longest),
+    }
 
-# ═══════════════════════════════════════════════════════════
-# 报告生成器
-# ═══════════════════════════════════════════════════════════
-def report(df):
-    total = len(df)
-    matched = df["mc_found"].sum()
-    pl_total = df["realized_pl"].sum()
-    winrate_total = df["win"].mean() * 100
-    
-    print("\n" + "="*78)
-    print("📊  完整交易分析报告 — MC信号 × 实盘")
-    print("="*78)
-    print(f"交易期: {df['open_time_utc'].min().date()} → {df['open_time_utc'].max().date()}")
-    print(f"总单数: {total} | MC匹配: {matched} ({matched/total*100:.1f}%)")
-    print(f"总盈亏: {pl_total:,.2f} | 胜率: {winrate_total:.1f}% | 平均盈亏: {pl_total/total:.2f}")
-    
-    # ─── 1. 置信度分层 ───
-    print("\n" + "─"*50)
-    print("📈 1. 置信度分层表现")
-    g1 = df[df["mc_found"]].groupby("confidence_band").agg(
-        trades=("confidence_band", "count"),
-        win_rate=("win", lambda x: f"{x.mean()*100:.1f}%"),
-        avg_pl=("realized_pl", "mean"),
-        total_pl=("realized_pl", "sum"),
-        pct_of_total=("realized_pl", lambda x: f"{x.sum()/pl_total*100:.1f}%" if pl_total else "N/A")
-    ).sort_values("total_pl", ascending=False)
-    print(g1.to_string())
-    
-    # ─── 2. 方向对齐 ───
-    print("\n" + "─"*50)
-    print("🧭 2. 交易方向 vs MC信号方向")
-    g2 = df[df["mc_found"]].groupby("direction_match").agg(
-        trades=("direction_match", "count"),
-        win_rate=("win", lambda x: f"{x.mean()*100:.1f}%"),
-        avg_pl=("realized_pl", "mean"),
-        total_pl=("realized_pl", "sum")
-    )
-    g2 = g2.rename(index={
-        False: "❌ 逆信号",
-        True: "✅ 顺信号",
-    })
-    print(g2.to_string())
-    
-    # ─── 3. Fib区 ───
-    print("\n" + "─"*50)
-    print("〰️  3. Fibonacci 入场区分析")
-    g3 = df[df["mc_found"]].groupby("mc_fib_zone").agg(
-        trades=("mc_fib_zone", "count"),
-        win_rate=("win", lambda x: f"{x.mean()*100:.1f}%"),
-        avg_pl=("realized_pl", "mean"),
-        total_pl=("realized_pl", "sum")
-    ).sort_values("total_pl", ascending=False)
-    print(g3.to_string())
-    
-    # ─── 4. 币种 ───
-    print("\n" + "─"*50)
-    print("💱 4. 分币种表现")
-    g4 = df.groupby("instrument").agg(
-        trades=("instrument", "count"),
-        win_rate=("win", lambda x: f"{x.mean()*100:.1f}%"),
-        avg_pl=("realized_pl", "mean"),
-        total_pl=("realized_pl", "sum"),
-        sl_rate=("exit_reason", lambda x: f"{(x=='SL').mean()*100:.1f}%")
-    ).sort_values("total_pl", ascending=False)
-    print(g4.to_string())
-    
-    # ─── 5. 持仓时间 ───
-    print("\n" + "─"*50)
-    print("⏱️  5. 持仓时间分析")
-    q = df["hold_minutes"].describe(percentiles=[0.25, 0.5, 0.75, 0.9])
-    print(f"  平均: {q['mean']:.1f} 分钟 | 中位数: {q['50%']:.1f}")
-    print(f"  25% < {q['25%']:.1f} 分钟 | 75% < {q['75%']:.1f} 分钟 | 最长: {q['max']:.1f}")
-    short = df[df["hold_minutes"] < 60]["realized_pl"].mean()
-    long_ = df[df["hold_minutes"] >= 60]["realized_pl"].mean()
-    print(f"  <60分钟: 平均盈亏 {short:.2f} | ≥60分钟: 平均盈亏 {long_:.2f}")
-    
-    # ─── 6. 出场原因 ───
-    print("\n" + "─"*50)
-    print("🚪 6. 出场方式统计")
-    g6 = df.groupby("exit_reason").agg(
-        trades=("exit_reason", "count"),
-        win_rate=("win", lambda x: f"{x.mean()*100:.1f}%"),
-        avg_pl=("realized_pl", "mean"),
-        total_pl=("realized_pl", "sum")
-    )
-    print(g6.to_string())
-    
-    # ─── 7. 策略回测 ───
-    print("\n" + "─"*50)
-    print("🎯 7. 纪律回测：只做高置信信号")
-    high_only = df[df["confidence_band"] == "HIGH"]
-    med_high = df[df["confidence_band"].isin(["MEDIUM", "HIGH"])]
-    print(f"  实际全部交易: {len(df)} 单 → {pl_total:,.2f}")
-    print(f"  仅高置信(≥{THRESHOLD_HIGH:.0%}): {len(high_only)} 单 → {high_only['realized_pl'].sum():,.2f}")
-    print(f"  中+高置信(≥{THRESHOLD_MED:.0%}): {len(med_high)} 单 → {med_high['realized_pl'].sum():,.2f}")
-    
-    if len(df) > 5:
-        # 连续盈亏
-        df_sorted = df.sort_values("open_time_utc").reset_index(drop=True)
-        streak, max_win_streak, max_loss_streak, curr = [], 0, 0, 0
-        for p in df_sorted["realized_pl"]:
+
+def report_drawdown_streaks(aligned: pd.DataFrame) -> dict:
+    """
+    闭合交易：连败与回撤均按 account 分组计算（与 analyze_trades.py 的组内口径一致），
+    避免把不同账户/组合的交易交错拼接成虚假长连败。各组结果取：笔数合计、
+    合计 P&L、最大回撤（各组峰值回撤的最大值）、最长连败（各组最长值）。
+    """
+    closed = aligned[aligned["exit_reason"].isin(["TP", "SL"])].sort_values("open_time").copy()
+    out = {}
+    masks = {
+        "all": pd.Series(True, index=closed.index),
+        "high_conf_aligned": closed["high_confidence"] & closed["direction_match"],
+        "others": ~(closed["high_confidence"] & closed["direction_match"]),
+    }
+    for label, mask in masks.items():
+        sub = closed[mask]
+        if sub.empty:
+            out[label] = {"trades": 0}
+            continue
+        rows = [_streak_and_dd(g) for _, g in sub.groupby("account")]
+        out[label] = {
+            "trades": sum(r["trades"] for r in rows),
+            "total_pl": round(sum(r["total_pl"] for r in rows), 2),
+            "max_drawdown_pl": max(r["max_drawdown_pl"] for r in rows if "max_drawdown_pl" in r),
+            "max_loss_streak": max(r["max_loss_streak"] for r in rows if "max_loss_streak" in r),
+            "by_account": rows,
+        }
+    return out
+
+
+# ─── 主流程 ──────────────────────────────────────────────────────
+def report_match_coverage(aligned: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """F2-3：匹配状态总表 + 品种级覆盖（NO_DATA 单列原因）。"""
+    status = aligned.groupby("match_status").size().rename("trades").reset_index()
+    status["share_pct"] = (status["trades"] / len(aligned) * 100).round(2)
+    by_pair = aligned.groupby(["instrument", "currency_group", "match_status"]).size().rename("trades").reset_index()
+    pivot = by_pair.pivot_table(index=["instrument", "currency_group"], columns="match_status",
+                                values="trades", fill_value=0).reset_index()
+    pivot["total"] = pivot.drop(columns=["instrument", "currency_group"]).sum(axis=1)
+    pivot["match_rate_pct"] = (pivot.get("MATCHED", 0) / pivot["total"] * 100).round(2)
+    return status, pivot
+
+
+def report_signal_age(aligned: pd.DataFrame) -> pd.DataFrame:
+    """F2-4：信号新鲜度（signal_age_hours）总体分位 + 按置信档中位。"""
+    age = aligned["signal_age_hours"].dropna()
+
+    def row(slice_name: str, a: pd.Series) -> dict:
+        return {
+            "slice": slice_name, "trades": int(a.count()),
+            "median_hours": round(a.median(), 2), "q25_hours": round(a.quantile(.25), 2),
+            "q75_hours": round(a.quantile(.75), 2), "max_hours": round(a.max(), 2),
+        }
+
+    rows = [row("ALL", age)]
+    for band, g in aligned.dropna(subset=["signal_age_hours"]).groupby("confidence_band"):
+        rows.append(row(f"band:{band}", g["signal_age_hours"]))
+    return pd.DataFrame(rows)
+
+
+def report_pair_x_band(aligned: pd.DataFrame) -> pd.DataFrame:
+    """F2-5④：品种 × 置信档 交叉（笔数、胜率、总 P&L、均 P&L）。"""
+    g = aligned.groupby(["instrument", "currency_group", "confidence_band"]).agg(
+        trades=("realized_pl", "count"),
+        win_rate_pct=("win", lambda s: round(s.mean() * 100, 2)),
+        avg_pl=("realized_pl", lambda s: round(s.mean(), 2)),
+        total_pl=("realized_pl", lambda s: round(s.sum(), 2)),
+    ).reset_index()
+    return g.sort_values(["instrument", "total_pl"], ascending=[True, False])
+
+
+def report_streaks_closed(aligned: pd.DataFrame) -> pd.DataFrame:
+    """F2-5⑦：闭合交易按账户的最长连胜 / 连败 / 最大金额回撤。"""
+    closed = aligned[aligned["exit_reason"].isin(["TP", "SL"])].sort_values("open_time")
+    rows = []
+    for acct, sub in closed.groupby("account"):
+        win_run = loss_run = best_win = best_loss = 0
+        for p in sub["realized_pl"]:
             if p > 0:
-                curr = curr + 1 if curr > 0 else 1
-                max_win_streak = max(max_win_streak, curr)
+                win_run += 1; loss_run = 0; best_win = max(best_win, win_run)
+            elif p < 0:
+                loss_run += 1; win_run = 0; best_loss = max(best_loss, loss_run)
             else:
-                curr = curr - 1 if curr < 0 else -1
-                max_loss_streak = max(max_loss_streak, -curr)
-        print(f"  🔥 最长连胜: {max_win_streak} 单 | 💧 最长连败: {max_loss_streak} 单")
-    
-    # ─── 8. 风险区识别 ───
-    print("\n" + "─"*50)
-    print("⚠️  8. 高风险组合识别")
-    bad = df[(df["mc_found"]) & (~df["win"])]
-    if len(bad) > 0:
-        for combo in [
-            ("F5 + 低置信", (bad["mc_fib_zone"] == "F5") & (bad["confidence_band"] != "HIGH")),
-            ("F5 + GBP_USD", (bad["mc_fib_zone"] == "F5") & (bad["instrument"] == "GBP_USD")),
-            ("逆信号入场", bad["direction_match"] == False),
-        ]:
-            name, mask = combo
-            cnt = mask.sum()
-            total = bad.loc[mask, "realized_pl"].sum()
-            if cnt > 0:
-                print(f"  {name}: {cnt}单 → {total:.2f}")
-    
-    # ─── 保存明细 ───
-    out = "mc_trade_full_report.csv"
-    df.to_csv(out, index=False)
-    print(f"\n💾 完整明细 → {out}")
-    print("="*78)
-    print("✅ 分析完成！\n")
-    return df
+                win_run = loss_run = 0
+        cum = sub["realized_pl"].cumsum()
+        rows.append({
+            "account": acct,
+            "trades": int(len(sub)),
+            "total_pl": round(float(sub["realized_pl"].sum()), 2),
+            "max_win_streak": best_win,
+            "max_loss_streak": best_loss,
+            "max_drawdown_pl": round(float((cum.cummax() - cum).max()), 2),
+        })
+    return pd.DataFrame(rows).sort_values("total_pl", ascending=False)
 
-# ═══════════════════════════════════════════════════════════
-# 主程序入口 — 读取外部CSV文件
-# ═══════════════════════════════════════════════════════════
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="MC × 全部交易完整对齐分析（F2-1）")
+    ap.add_argument("--trades", type=Path, default=DEFAULT_TRADES)
+    ap.add_argument("--mc-report", type=Path, default=DEFAULT_MC_REPORT)
+    ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    args = ap.parse_args()
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    print("🔄 加载 MC 信号 ...")
+    mc_df = load_mc_signals(args.mc_report)
+    print(f"   {len(mc_df):,} 条信号 | {mc_df['timestamp'].min()} → {mc_df['timestamp'].max()}")
+
+    print("🔄 加载交易明细 ...")
+    trades = load_trades(args.trades)
+    print(f"   {len(trades):,} 笔交易")
+
+    aligned = attach_instrument_group(align_trades(mc_df, trades))
+    matched_rate = aligned["mc_found"].mean() * 100
+    print(f"🔗 对齐完成：命中 {aligned['mc_found'].sum():,} 笔（{matched_rate:.1f}%）")
+
+    # 明细落盘
+    detail_path = args.out_dir / "mc_trade_full_report.csv"
+    aligned.to_csv(detail_path, index=False)
+
+    # 八个分析模块的汇总表
+    status_tab, pair_cov = report_match_coverage(aligned)
+    modules = {
+        "summary_band.csv": report_band(aligned),                      # ① 置信分档
+        "summary_direction_match.csv": report_direction(aligned),      # ② 顺/逆信号
+        "summary_fib.csv": report_fib(aligned),                        # ③ Fib 区
+        "summary_pair_x_band.csv": report_pair_x_band(aligned),       # ④ 品种 × 信号质量
+        "summary_hold_bucket.csv": report_hold(aligned),               # ⑤ 持仓时长
+        "summary_exit_reason.csv": report_exit(aligned),               # ⑥ 出场原因
+        "summary_streaks.csv": report_streaks_closed(aligned),        # ⑦ 连胜/连败/回撤
+        "summary_pair.csv": report_pair(aligned),
+        "summary_match_status.csv": status_tab,                        # F2-3 覆盖统计
+        "summary_pair_coverage.csv": pair_cov,
+        "summary_signal_age.csv": report_signal_age(aligned),          # F2-4 信号年龄
+    }
+    for fname, table in modules.items():
+        table.to_csv(args.out_dir / fname, index=False)
+
+    cf = report_counterfactual(aligned)
+    dd = report_drawdown_streaks(aligned)
+    (args.out_dir / "summary_counterfactual.json").write_text(
+        json.dumps({"counterfactual": cf, "drawdown_streaks": dd}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    # 控制台摘要
+    print("\n" + "=" * 72)
+    print("📊 MC × TRADE FULL ALIGNMENT — SUMMARY")
+    print("=" * 72)
+    print("\n[匹配覆盖]", status_tab.to_string(index=False))
+    print("\n[1] 置信分档（confidence band）")
+    print(modules["summary_band.csv"].to_string(index=False))
+    print("\n[2] 方向对齐（direction match, matched only）")
+    print(modules["summary_direction_match.csv"].to_string(index=False))
+    print("\n[4] 品种 × 置信档（前 12 行，按总 P&L）")
+    print(modules["summary_pair_x_band.csv"].head(12).to_string(index=False))
+    print("\n[7] 连胜/连败（闭合交易，按账户）")
+    print(modules["summary_streaks.csv"].to_string(index=False))
+    print("\n[8] 反事实（high-conf + aligned + edge）")
+    print(json.dumps(cf, ensure_ascii=False, indent=2))
+
+    print("\n💾 明细 →", detail_path)
+    print("💾 汇总 →", args.out_dir)
+    print("✅ F2 全量分析完成")
+    return 0
+
+
 if __name__ == "__main__":
-    print("🚀 MC-Trade 全量分析系统启动")
-    mc_df = load_mc_signals()
-    
-    # 直接读取外部交易CSV文件
-    trades_file = "trades.csv"
-    if not os.path.exists(trades_file):
-        print(f"❌ 找不到文件: {trades_file}")
-        print("💡 请将交易CSV保存为: DeepLogTrace/trades.csv 后再运行")
-        sys.exit(1)
-    
-    trades_df = pd.read_csv(trades_file)
-    print(f"✅ 交易数据: {len(trades_df)} 条")
-    print(f"📋 字段检测: {', '.join(trades_df.columns.tolist())}")
-    
-    result_df = analyze(trades_df, mc_df)
-    report(result_df)
-    exit(0)
-# ═══════════════════════════════════════════════════════════
-# 主程序入口
-# ═══════════════════════════════════════════════════════════
-if __name__ == "__main__":
-    print("🚀 MC-Trade 全量分析系统启动")
-    mc_df = load_mc_signals()
-    
-    # ──────────────────────────────────────────────────────
-    # ↓↓↓ 把你的完整交易CSV粘贴到这里 ↓↓↓
-    # ──────────────────────────────────────────────────────
-    import io
-    csv_text = """trade_id,instrument,direction,units,entry_price,exit_price,sl_price,tp_price,pips,realized_pl,exit_reason,open_time,close_time,account,profile
-
-← 替换上一行这里为你的完整交易CSV！保留表头！
-
-"""
-    # ──────────────────────────────────────────────────────
-    # ↑↑↑ 结束 ─────────────────────────────────────────────
-    # ──────────────────────────────────────────────────────
-    
-    trades_df = pd.read_csv(io.StringIO(csv_text))
-    required_columns = [
-        "instrument", "direction", "open_time", "close_time",
-        "realized_pl", "exit_reason",
-    ]
-    missing_columns = [column for column in required_columns if column not in trades_df]
-    if missing_columns:
-        print(f"❌ 交易CSV缺少必要列: {', '.join(missing_columns)}")
-        sys.exit(1)
-    if trades_df.empty:
-        print("❌ 交易CSV没有交易记录。请将 csv_text 中的占位内容替换为实际交易数据。")
-        sys.exit(1)
-    trades_df["open_time"] = pd.to_datetime(trades_df["open_time"], utc=True, errors="coerce")
-    trades_df["close_time"] = pd.to_datetime(trades_df["close_time"], utc=True, errors="coerce")
-    trades_df["realized_pl"] = pd.to_numeric(trades_df["realized_pl"], errors="coerce")
-    if trades_df[required_columns].isna().any().any():
-        print("❌ 交易CSV包含占位内容或无效/缺失的必要字段。请替换 csv_text 中的占位提示。")
-        sys.exit(1)
-    print(f"✅ 交易数据: {len(trades_df)} 条")
-    
-    result_df = analyze(trades_df, mc_df)
-    report(result_df)
+    raise SystemExit(main())

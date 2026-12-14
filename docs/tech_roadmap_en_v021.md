@@ -1,8 +1,10 @@
 # 📄 DeepLogTrace Technical Roadmap & System Design
 
-> **DeepLogTrace — Intelligent Log Analysis & Root Cause Tracing**
+> **FX trades × Monte Carlo signal-alignment review workbench (main line) ｜ Generic log root-cause platform (frozen Phase 5 candidate)**
 >
-> Version: 0.2.2 | Date: 2026-11-27 | Status: Revised Draft (supersedes 0.2.0), Revised by Dola
+> Version: 0.3.0 | Date: 2026-12-14 | Status: F0-1 main-line alignment (previous draft: 0.2.2, 2026-11-27)
+>
+> Revision note (2026-12-14, F0-1): added **Phase 0 — FX × MC review workbench (current main line)** at the top of Section 6; the generic-logging platform (ingestion / embedding / anomaly / search / LLM) is marked **frozen as a Phase 5 candidate**; Phases 1–5 below are retained as the deferred blueprint, with frozen items annotated.
 
 ---
 
@@ -24,7 +26,9 @@
 
 ## 1. Project Overview
 
-**DeepLogTrace** is a **local-first, AI-powered platform for intelligent log analysis and root cause tracing**. Unlike simple keyword search tools, it automates the complete analytical lifecycle — from raw log ingestion to structured parsing, semantic understanding, anomaly detection, event correlation, and root cause identification — while keeping all data on your local device.
+> 🟣 **Current main line (Decision D1, 2026-12-14):** the active product is the **FX trades × Monte Carlo signal-alignment review workbench** — local-first, read-only analysis of live trading records against daily MC signals. The generic log root-cause platform described below is a **frozen Phase 5 candidate**; its architecture and phase framework are retained for reference, not used as the current development backlog.
+
+**DeepLogTrace**'s long-term vision (frozen to Phase 5) is a **local-first, AI-powered platform for intelligent log analysis and root cause tracing**. Unlike simple keyword search tools, it automates the complete analytical lifecycle — from raw log ingestion to structured parsing, semantic understanding, anomaly detection, event correlation, and root cause identification — while keeping all data on your local device. The active FX × MC main line covers trade parsing, instrument normalization, full signal alignment, verified summaries, sampled audits, and rule comparisons, with all artifacts stored locally and reproducible by script.
 
 **Core Philosophy:** Data never leaves your control. Models run locally. Insights are actionable and traceable to evidence. Architecture is extensible.
 
@@ -155,27 +159,52 @@ Anomaly detection and semantic search both consume features/structured data and 
 
 ## 5. Module Responsibilities
 
+> ⚠️ `src/` rows for the generic-logging platform are **⛔ Frozen / not enabled (Phase 5 candidate)** — currently empty files; the main line is served by the `scripts/` analysis chain (see README “Scripts”). `app/` rows belong to the F4 read-only dashboard/API scope.
+
 | Module File                    | Primary Responsibility                                                                        | Input                      | Output                            | Depends On              |
 | ------------------------------ | --------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------- | ----------------------- |
-| `src/ingestion.py`           | Load files, detect formats, parse, normalize, redact, templatize                              | Raw log files              | Structured log entries            | —                      |
-| `src/features.py`            | Window aggregation, template-ID sequences, normalization                                      | Structured entries         | Feature matrix + time index       | ingestion               |
-| `src/anomaly.py`             | Anomaly backends (baseline / LSTM / autoencoder), inference                                   | Feature sequences          | Anomaly scores + flagged samples  | features                |
-| `src/embedding.py`           | Template embedding pipeline; writes through the `VectorStore` interface                     | Unique templates           | Embeddings + vector index         | ingestion, vector_store |
-| `interfaces/vector_store.py` | `VectorStore` interface: add / search / delete / count (Chroma only for now)                | Vectors + metadata         | Search hits                       | —                      |
-| `src/search.py`              | Semantic search, similarity ranking                                                           | Query text or vector       | Ranked results + relevance scores | embedding               |
-| `src/correlation.py`         | Group anomalies and events into ordered event groups (window backend; topology backend later) | Anomalies + search context | Event groups with evidence IDs    | anomaly, search         |
-| `src/llm_analyzer.py`        | Evidence assembly, grounded summarization, RCA generation                                     | Event groups + evidence    | Analysis report with citations    | correlation             |
-| `src/backends/`              | LLM / platform backends (MLX, Transformers, OpenAI-compatible)                                | Prompts                    | Completions                       | —                      |
+| `src/ingestion.py` ⛔ FROZEN | Load files, detect formats, parse, normalize, redact, templatize — **frozen / not enabled (Phase 5 candidate)** | Raw log files              | Structured log entries            | —                      |
+| `src/features.py` ⛔ FROZEN   | Window aggregation, template-ID sequences, normalization — **frozen / not enabled**          | Structured entries         | Feature matrix + time index       | ingestion               |
+| `src/anomaly.py` ⛔ FROZEN   | Anomaly backends (baseline / LSTM / autoencoder), inference — **frozen / not enabled**         | Feature sequences          | Anomaly scores + flagged samples  | features                |
+| `src/embedding.py` ⛔ FROZEN  | Template embedding pipeline; writes through the `VectorStore` interface — **frozen / not enabled** | Unique templates           | Embeddings + vector index         | ingestion, vector_store |
+| `interfaces/vector_store.py` ⛔ FROZEN | `VectorStore` interface: add / search / delete / count (Chroma only for now) — **frozen / not enabled** | Vectors + metadata         | Search hits                       | —                      |
+| `src/search.py` ⛔ FROZEN    | Semantic search, similarity ranking — **frozen / not enabled**                                | Query text or vector       | Ranked results + relevance scores | embedding               |
+| `src/correlation.py` ⛔ FROZEN | Group anomalies and events into ordered event groups (window backend; topology backend later) — **frozen / not enabled** | Anomalies + search context | Event groups with evidence IDs    | anomaly, search         |
+| `src/llm_analyzer.py` ⛔ FROZEN | Evidence assembly, grounded summarization, RCA generation — **frozen / not enabled**         | Event groups + evidence    | Analysis report with citations    | correlation             |
+| `src/backends/` ⛔ FROZEN     | LLM / platform backends (MLX, Transformers, OpenAI-compatible) — **frozen / not enabled**     | Prompts                    | Completions                       | —                      |
 | `src/utils.py`               | Config loading, startup safety guards, small helpers                                          | —                         | —                                | —                      |
-| `eval/harness.py`            | Backend comparison: precision / recall / F1, alerts per day                                   | Labeled windows            | Metrics report                    | features, anomaly       |
-| `app/api.py`                 | RESTful API service — unified interface to all modules                                       | HTTP requests              | JSON responses                    | all src modules         |
-| `app/dashboard.py`           | Streamlit visualization — read-only UI layer                                                 | API data                   | Charts, tables, interactive views | api (HTTP client)       |
+| `eval/harness.py` ⛔ FROZEN   | Backend comparison: precision / recall / F1, alerts per day — **frozen / not enabled**       | Labeled windows            | Metrics report                    | features, anomaly       |
+| `app/api.py`                 | RESTful API service — F4 read-only endpoint skeleton                                          | HTTP requests              | JSON responses                    | generic src modules (unused while frozen) |
+| `app/dashboard.py`           | Streamlit visualization — read-only UI layer; currently consumes `win_sizing` artifacts        | API data / `data/processed/` | Charts, tables, interactive views | api (HTTP client)       |
 
 ---
 
 ## 6. Phased Development Roadmap
 
-### ⚪ Phase 0 — Evaluation Foundation
+### 🟣 Phase 0A — FX × MC Review Workbench (Current Main Line, status 2026-12-14)
+
+> **Main-line decision (D1, 2026-12-14):** the active line is the **FX trades × Monte Carlo signal-alignment review workbench** — local-first, read-only analysis, no order execution. The generic-logging platform (ingestion / embedding / anomaly / search / LLM; `src/` modules) is **frozen as a Phase 5 candidate**; the “Phase 0 Evaluation Foundation” and Phases 1–5 below are its deferred blueprint.
+
+**Completed (as of 2026-12-14; reproducible from repo-root scripts):**
+
+- **Trade parsing and closed-pl cleansing:** `data/processed/ai_training_cnn/all_trades.parquet` v2, **9,051 trades × 27 columns** (2026-10-22 → 2026-12-03); TP 5,109 / SL 2,500 / ACTIVE 1,442; closed sample 7,609 trades.
+- **Dataset validation:** `scripts/validate_dataset.py` — **0 FAIL / 6 WARN**; report `data/processed/validation_report.json`.
+- **Instrument mapping:** `config/instrument_map.csv` — **30 symbols in five currency buckets** (jpy 7 / eur 6 / gbp 5 / chf 4 / commodity 8); all 13 traded instruments covered; alignment MATCHED 100%.
+- **MC × live-trade full alignment:** **9,051 / 9,051 MATCHED**; detail `data/processed/mc/mc_trade_full_report.csv` (9,051 rows × 41 columns); **12 summary outputs** (11 `summary_*.csv` + `summary_counterfactual.json`); recomputation check `verify_alignment_summaries.py` passes every value (tolerance 0.02); sampled audit `audit_alignment.py` **20/20 = 100%**; alignment-engine unit tests **6/6** (`tests/test_mc_alignment_core.py`).
+- **Closed-pl convention (D2, confirmed 2026-12-14; see `docs/SCHEMA.md` §5):** closed `closed_pl` totals **51,865.54 SGD**; floating `floating_pl` on 1,442 ACTIVE trades **+1,912.58 SGD**, listed separately and excluded from totals and the win-rate denominator; closed win rate **67.76% = 5,156 / 7,609**; `live_101` (8,482 trades, main units=10,000) and `live_small_001` (569 trades, real-money small account, units 1 / 2 / 4 / 1,000 mixed; not a simulated account) — P&L across the two groups must not be summed.
+- **Supporting outputs:** `data/processed/win_sizing/` (TP-hit-probability × position-sizing slices, counterfactual simulation) and the offline read-only dashboard `reports/win_sizing_dashboard.html`.
+
+**In progress (F3, current phase):**
+
+- F3-1 one-shot pipeline `scripts/run_pipeline.sh` (raw data → all artifacts reproducible); F3-2 weekly report generator `scripts/build_weekly_report.py`.
+- F3-3 rule R1 currency-group correlation (L1 daily version delivered this phase); F3-4 rule R2 high-impact-event de-risking; F3-5 rule R3 drawdown breaker; F3-6 in-sample / out-of-sample split.
+- All rules produce “before vs after” comparisons only; read-only, no trade execution.
+
+**Frozen (not started this phase; deferred to Phase 5):**
+
+- Generic-logging ingestion / embedding / anomaly / search / LLM root-cause platform; `src/ingestion.py`, `src/embedding.py`, `src/anomaly.py`, `src/search.py`, `src/llm_analyzer.py` are empty files, not enabled; revisit only after the main line exposes a concrete logging-analysis need.
+
+### ⚪ Phase 0 — Evaluation Foundation *(generic-logging blueprint; frozen)*
 
 - [ ] Sample datasets: LogHub (HDFS, BGL) + 2–3 real syslog samples
 - [ ] Evaluation harness (`eval/harness.py`): precision / recall / F1 per anomaly backend
@@ -185,19 +214,21 @@ Anomaly detection and semantic search both consume features/structured data and 
 
 > **Deliverable:** A repeatable way to say whether a change made detection better or worse.
 
-### 🟢 Phase 1 — Data Foundation
+### 🟢 Phase 1 — Data Foundation *(generic-logging blueprint; frozen to Phase 5)*
+
+> ⚠️ This checklist belongs to the frozen generic-logging platform (line B). The current main line loads data through the `scripts/` chain (`analyze_trades.py`, `parse_logs_v2.py`, `build_instrument_map.py`); none of the `src/` items below are current backlog.
 
 - [X] Project structure, directories, and configuration
 - [X] FastAPI service skeleton (loopback-bound)
-- [ ] Multi-format log parser (`ingestion.py`)
-- [ ] Timestamp normalization (no-year / no-timezone syslog, clock skew)
-- [ ] Template extraction: Drain3 evaluated against regex baseline
-- [ ] Optional redaction step
-- [ ] Startup safety guards in `utils.py` (Section 9)
-- [ ] Unit tests incl. malformed and adversarial input
-- [ ] Parse-only CLI: file → structured entries → templates (printed), for inspecting real logs early
+- [ ] ⛔ Multi-format log parser (`ingestion.py`) — **frozen (Phase 5 candidate); main-line parsing follows the `scripts/` chain**
+- [ ] ⛔ Timestamp normalization (no-year / no-timezone syslog, clock skew) — frozen
+- [ ] ⛔ Template extraction: Drain3 evaluated against regex baseline — frozen
+- [ ] ⛔ Optional redaction step — frozen
+- [ ] Startup safety guards in `utils.py` (Section 9) — helper only; not a platform dependency
+- [ ] ⛔ Unit tests incl. malformed and adversarial input — frozen (active coverage: `tests/test_mc_alignment_core.py`, 6/6)
+- [ ] ⛔ Parse-only CLI: file → structured entries → templates (printed) — frozen
 
-> **Deliverable:** Reliably load log files and produce clean structured output.
+> **Deliverable (deferred):** reliably load log files and produce clean structured output.
 
 ### 🟡 Phase 2 — Core Analytics
 
@@ -364,6 +395,7 @@ llm:
 
 ## Changelog
 
+- **0.3.0** (2026-12-14, F0-1) — Added Phase 0A (FX trades × Monte Carlo signal-alignment review workbench, current main line): completed artifacts (9,051-trade closed-pl dataset, 30-symbol five-bucket map, full alignment 9,051/9,051 MATCHED, 12 summary outputs, recomputation check, 20/20 audit, 6/6 tests), in-progress F3 rule backtest / pipeline / weekly report scope, and frozen generic-logging platform scope; annotated `src/` ingestion/features/anomaly/embedding/search/correlation/llm/backends/harness rows as frozen / not enabled; Phase 1 log-parsing items marked Phase 5 candidates; D2 closed-pl convention summarized (51,865.54 SGD closed; +1,912.58 SGD ACTIVE floating excluded; 67.76% = 5,156/7,609; live_101 vs live_small_001 P&L not additive).
 - **0.2.1** — Added `src/correlation.py` and a dedicated Event Correlation stage (groups only, no causal claims until Phase 5); minimal `VectorStore` interface; deferred Phase 5 (topology, CMDB, incident matching, feedback as eval labels); security rows and config switches for topology egress, feedback poisoning and causality claims; explicit non-goals (graph DBs, Kafka, distributed processing, knowledge graphs); fixed Phase 0 ordering (harness no longer depends on the Phase 1 parser; the end-to-end thin slice moved to the end of Phase 2); template-embedding savings marked as a hypothesis to measure.
 - **0.2.0** — Added Phase 0 (evaluation), `features.py`, `backends/`, `eval/harness.py`; baseline-first anomaly strategy; Drain3 evaluation; template-level embeddings; grounded and injection-hardened LLM stage; Security Defaults and Configuration Switches sections; non-goals and success criteria; Polars-only; OpenAI-compatible LLM backend; simplified architecture diagram.
 - **0.1.0** — Initial draft.

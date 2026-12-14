@@ -30,18 +30,35 @@ def load_trades(profile):
     
     data = pd.concat(dfs, ignore_index=True)
     
-    # 时间解析
+    # 衍生字段
     data["open_time"] = pd.to_datetime(data["open_time"], errors="coerce")
     data["close_time"] = pd.to_datetime(data["close_time"], errors="coerce")
-    
-    # 衍生字段
     data["date"] = data["open_time"].dt.date
     data["hour_open"] = data["open_time"].dt.hour
     data["hold_hours"] = (data["close_time"] - data["open_time"]).dt.total_seconds() / 3600
     data["is_profit"] = data["realized_pl"] > 0
     data["is_loss"] = data["realized_pl"] < 0
     data["day_of_week"] = data["open_time"].dt.day_name()
-    
+
+    # ── D2 正式口径（2026-12-14 用户确认）─────────────────────────
+    # 账户分组：101 前缀 = 标准仓 live_101（units≈10,000）；
+    #          001 前缀 = 小额真仓 live_small_001（units=4，真金白银小仓位，非模拟/shadow）；
+    #          其余前缀 = ungrouped（校验器告警，禁止静默并入合计）。
+    def account_group(a):
+        a = str(a)
+        if a.startswith("101"):
+            return "live_101"
+        if a.startswith("001"):
+            return "live_small_001"
+        return "ungrouped"
+    data["account_group"] = data["account"].apply(account_group)
+
+    # ACTIVE 浮动口径：离线分析平台不把浮动 P&L 计入总 P&L 与胜率分母；
+    # closed_pl 仅 TP/SL 闭合行计值，floating_pl 仅 ACTIVE 行计值。
+    data["is_active"] = data["exit_reason"].eq("ACTIVE")
+    data["closed_pl"] = np.where(~data["is_active"], data["realized_pl"], 0.0)
+    data["floating_pl"] = np.where(data["is_active"], data["realized_pl"], 0.0)
+
     # 时段分类
     def session(hour):
         if 7 <= hour < 15: return "Asia"
@@ -49,7 +66,7 @@ def load_trades(profile):
         elif 21 <= hour < 24 or 0 <= hour < 7: return "NY/Overnight"
         else: return "Unknown"
     data["session"] = data["hour_open"].apply(session)
-    
+
     return data
 
 # 加载全部
@@ -68,49 +85,77 @@ print(f"\n✅ 总计: {len(all_trades):,} 笔交易  |  时间范围: {all_trade
 # ==========================================
 
 def calc_metrics(df, name=""):
-    """计算完整性能指标"""
+    """双口径性能指标（D2 2026-12-14 确认）。
+
+    正式口径（风控/汇总主列）：仅 TP/SL 闭合交易。
+      - total_pl_closed / win_rate_closed / profit_factor_closed / max_drawdown_closed
+    参考口径（描述性单列，不并入闭合合计）：
+      - active_floating_pl：ACTIVE 浮动合计；total_pl_incl_floating：含浮动参考总额
+    P&L 单位：账户记账货币 SGD（用户确认：OANDA 1 unit ≈ 1 SGD；101 组 units≈10,000，
+    001 组 units=4，两组规模不同，P&L 禁止直接相加比较）。
+    """
     if len(df) == 0:
         return {}
-    
+
+    closed = df[df["exit_reason"].isin(["TP", "SL"])].copy()
+    active = df[df["exit_reason"].eq("ACTIVE")]
     total = len(df)
-    wins = df["is_profit"].sum()
-    losses = df["is_loss"].sum()
-    win_rate = wins / total * 100 if total > 0 else 0
-    
-    pl = df["realized_pl"]
-    avg_win = pl[pl > 0].mean() if (pl > 0).any() else 0
-    avg_loss = abs(pl[pl < 0].mean()) if (pl < 0).any() else 0
-    profit_factor = (pl[pl > 0].sum()) / abs(pl[pl < 0].sum()) if (pl < 0).any() and (pl < 0).sum() != 0 else np.inf
-    
-    # 最大回撤
-    cum = pl.cumsum()
-    peak = cum.cummax()
-    drawdown = cum - peak
-    max_drawdown = drawdown.min()
-    
-    # 连胜/连败
-    df_sorted = df.sort_values("open_time")
-    streak = (df_sorted["is_profit"] != df_sorted["is_profit"].shift()).cumsum()
-    win_streaks = df_sorted.groupby(streak)["is_profit"].sum()
-    max_win_streak = win_streaks[win_streaks.index[win_streaks > 0]].max() if len(win_streaks) else 0
-    max_loss_streak = (-df_sorted.groupby(streak)["is_loss"].sum()).max() if len(win_streaks) else 0
-    
-    # 盈亏比
-    win_loss_ratio = avg_win / avg_loss if avg_loss > 0 else np.inf
-    
+    closed_n, active_n = len(closed), len(active)
+
+    cpl = closed["realized_pl"]
+    wins = int((cpl > 0).sum())
+    losses = int((cpl < 0).sum())
+    win_rate_closed = wins / closed_n * 100 if closed_n > 0 else 0
+
+    gross_win = cpl[cpl > 0].sum()
+    gross_loss_abs = abs(cpl[cpl < 0].sum())
+    profit_factor = round(gross_win / gross_loss_abs, 2) if gross_loss_abs > 0 else np.inf
+    avg_win = cpl[cpl > 0].mean() if (cpl > 0).any() else 0
+    avg_loss = abs(cpl[cpl < 0].mean()) if (cpl < 0).any() else 0
+    win_loss_ratio = round(avg_win / avg_loss, 2) if avg_loss > 0 else np.inf
+
+    # 回撤口径：① 闭合口径金额（正式）；② 含浮动参考金额（描述性）；
+    # ③ 回撤占闭合毛利比例（近似百分比；无起始权益资金曲线，非账户权益百分比，
+    #    待资金曲线接入后替换为权益回撤百分比，见计划 F1-3）。
+    cs = closed.sort_values("open_time")["realized_pl"].cumsum()
+    max_drawdown_closed = float((cs.cummax() - cs).max()) if closed_n else 0.0
+    all_s = df.sort_values("open_time")["realized_pl"].cumsum()
+    max_drawdown_incl_floating = float((all_s.cummax() - all_s).max())
+    dd_pct_of_gross_profit = round(max_drawdown_closed / gross_win * 100, 2) if gross_win > 0 else 0.0
+
+    # 连胜 / 连败（闭合样本按 open_time 升序；pl==0 断开序列）
+    c_sorted = closed.sort_values("open_time").reset_index(drop=True)
+    max_win_streak = max_loss_streak = cur_win = cur_loss = 0
+    for p in c_sorted["realized_pl"]:
+        if p > 0:
+            cur_win += 1; cur_loss = 0
+            max_win_streak = max(max_win_streak, cur_win)
+        elif p < 0:
+            cur_loss += 1; cur_win = 0
+            max_loss_streak = max(max_loss_streak, cur_loss)
+        else:
+            cur_win = cur_loss = 0
+
+    floating_pl = float(active["realized_pl"].sum())
+
     return {
         "name": name,
         "total_trades": total,
-        "wins": wins,
-        "losses": losses,
-        "win_rate_pct": round(win_rate, 2),
-        "total_pl": round(pl.sum(), 4),
-        "avg_pl": round(pl.mean(), 4),
-        "avg_win": round(avg_win, 4),
-        "avg_loss": round(avg_loss, 4),
-        "profit_factor": round(profit_factor, 2),
-        "win_loss_ratio": round(win_loss_ratio, 2),
-        "max_drawdown": round(max_drawdown, 4),
+        "closed_trades": closed_n,
+        "active_trades": active_n,
+        "closed_wins": wins,
+        "closed_losses": losses,
+        "win_rate_closed_pct": round(win_rate_closed, 2),
+        "total_pl_closed": round(cpl.sum(), 4),
+        "active_floating_pl": round(floating_pl, 4),
+        "total_pl_incl_floating": round(df["realized_pl"].sum(), 4),
+        "avg_win_closed": round(avg_win, 4),
+        "avg_loss_closed": round(avg_loss, 4),
+        "profit_factor_closed": profit_factor,
+        "win_loss_ratio": win_loss_ratio,
+        "max_drawdown_closed": round(max_drawdown_closed, 4),
+        "max_drawdown_incl_floating": round(max_drawdown_incl_floating, 4),
+        "dd_pct_of_gross_profit": dd_pct_of_gross_profit,
         "max_win_streak": int(max_win_streak),
         "max_loss_streak": int(max_loss_streak),
         "avg_hold_hours": round(df["hold_hours"].mean(), 2),
@@ -235,10 +280,12 @@ sl_pl = df_p2[df_p2["exit_reason"]=="SL"]["realized_pl"].sum()
 active_pl = df_p2[df_p2["exit_reason"]=="ACTIVE"]["realized_pl"].sum()
 tp_count = len(df_p2[df_p2["exit_reason"]=="TP"])
 sl_count = len(df_p2[df_p2["exit_reason"]=="SL"])
+active_n_p2 = total_p2 - tp_count - sl_count
 tp_rate = tp_count / total_p2 * 100
 sl_rate = sl_count / total_p2 * 100
-avg_win_p2 = df_p2[df_p2["realized_pl"]>0]["realized_pl"].mean()
-avg_loss_p2 = abs(df_p2[df_p2["realized_pl"]<0]["realized_pl"].mean())
+closed_p2 = df_p2[df_p2["exit_reason"].isin(["TP", "SL"])]
+avg_win_p2 = closed_p2[closed_p2["realized_pl"]>0]["realized_pl"].mean()
+avg_loss_p2 = abs(closed_p2[closed_p2["realized_pl"]<0]["realized_pl"].mean())
 wlr_p2 = avg_win_p2 / avg_loss_p2 if avg_loss_p2 > 0 else 0
 profitable_insts = len(inst[inst["total_pl"] > 0])
 total_insts = len(inst)
@@ -246,10 +293,10 @@ total_insts = len(inst)
 print(f"""
 📌 当前状态
 ─────────────
-总交易: {total_p2}笔  |  胜率: {summary.loc['profile2','win_rate_pct']}%  |  盈亏比: {summary.loc['profile2','profit_factor']}
-TP出场: {tp_count}笔 ({tp_rate:.1f}%)  贡献: {tp_pl:+.4f}
-SL出场: {sl_count}笔 ({sl_rate:.1f}%)  贡献: {sl_pl:+.4f}
-主动退出: {total_p2 - tp_count - sl_count}笔  贡献: {active_pl:+.4f}
+总交易: {total_p2}笔（闭合 {tp_count + sl_count} / ACTIVE {active_n_p2}） | 闭合胜率: {summary.loc['profile2','win_rate_closed_pct']}%  | 闭合盈亏比PF: {summary.loc['profile2','profit_factor_closed']}
+TP出场: {tp_count}笔 ({tp_rate:.1f}%) 贡献(闭合): {tp_pl:+.4f}
+SL出场: {sl_count}笔 ({sl_rate:.1f}%) 贡献(闭合): {sl_pl:+.4f}
+ACTIVE浮动: {active_n_p2}笔 浮动P&L(单列,不计入合计): {active_pl:+.4f}
 平均盈利: {avg_win_p2:.4f}  |  平均亏损: {avg_loss_p2:.4f}  |  盈亏比: {wlr_p2:.2f}
 盈利品种: {profitable_insts}/{total_insts}  ({profitable_insts/total_insts*100:.0f}%)
 """)
@@ -296,9 +343,9 @@ if float(worst_session_pl) < -0.1 * float(best_session_pl):
     problems.append(f"🔴 {worst_session}时段持续亏损 → 建议降低此时段频率/暂停交易")
     opportunities.append(f"💡 {best_session}时段表现最佳 → 可适度放大手数/提高参与度")
 
-# 规则6: 主动退出盈亏
+# 规则6: ACTIVE 浮动盈亏（描述性，不计入闭合合计）
 if active_pl < 0:
-    problems.append("🟡 主动/时间退出整体亏损 → 离场时机判断需优化")
+    problems.append("🟡 ACTIVE 持仓浮动为负 → 关注未平仓单的离场时机（浮动口径，不进闭合合计）")
 
 print("📋 诊断结论")
 print("─" * 60)
@@ -324,12 +371,27 @@ summary.to_csv(OUTPUT_DIR / "performance_summary.csv")
 inst.to_csv(OUTPUT_DIR / "instrument_analysis.csv")
 session.to_csv(OUTPUT_DIR / "session_analysis.csv")
 
-# 保存完整交易明细
+# 账户分组汇总（F1-2：live_101 与 live_small_001 规模不同，P&L 禁止跨组直接相加）
+group_rows = []
+for gname, gdf in all_trades.groupby("account_group"):
+    m = calc_metrics(gdf, gname)
+    m["median_units"] = round(float(gdf["units"].median()), 2)
+    group_rows.append(m)
+group_summary = pd.DataFrame(group_rows).set_index("name")
+group_summary.to_csv(OUTPUT_DIR / "account_group_summary.csv")
+
+# 保存完整交易明细（含 account_group / is_active / closed_pl / floating_pl）
 all_trades.to_parquet(OUTPUT_DIR / "all_trades.parquet", index=False)
 all_trades.to_csv(OUTPUT_DIR / "all_trades.csv", index=False)
 
 print(f"\n💾 结果已保存 → {OUTPUT_DIR}/")
-print("  - performance_summary.csv   各Profile总览")
-print("  - instrument_analysis.csv   品种盈亏明细")
-print("  - session_analysis.csv      时段表现分析")
-print("  - all_trades.parquet        完整交易明细")
+print("  - performance_summary.csv    各Profile总览（闭合口径为主，浮动单列）")
+print("  - account_group_summary.csv   账户分组汇总（两组规模不同，不可直接相加）")
+print("  - instrument_analysis.csv     品种盈亏明细")
+print("  - session_analysis.csv        时段表现分析")
+print("  - all_trades.parquet          完整交易明细（含 account_group/is_active/closed_pl/floating_pl）")
+
+print("\n⚠️ 口径声明（D2 2026-12-14）：")
+print("   · realized_pl 单位为账户记账货币 SGD（OANDA 1 unit ≈ 1 SGD）；")
+print("   · 正式汇总以 TP/SL 闭合口径为准；ACTIVE 浮动 P&L 单列，不计入总 P&L 与胜率分母；")
+print("   · live_101（units≈10,000）与 live_small_001（units=4，真金小额仓）规模不同，P&L 不跨组相加。")

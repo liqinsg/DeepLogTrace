@@ -1,9 +1,11 @@
 
 # 📄 DeepLogTrace 技术路线 & 系统设计 — Tech Roadmap
 
-> **DeepLogTrace — Intelligent Log Analysis & Root Cause Tracing**
+> **DeepLogTrace — FX × MC 复盘工作台（主线）｜ 通用日志根因平台（冻结远期候选）**
 >
-> Version: 0.1.0 | Date: 2026-11-27 | Status: Initial Draft
+> Version: 0.1.1 | Date: 2026-12-14 | Status: F0-1 主线对齐修订
+>
+> 修订说明（2026-12-14，F0-1）：§6 顶部新增 **Phase 0 — FX × MC 复盘工作台（当前主线）** 现状节；通用日志 ingestion / embedding / anomaly / search / LLM 平台冻结为 Phase 5 候选；下文 Phase 1–5 框架保留为远期蓝图，冻结项已逐条标注。
 
 ---
 
@@ -22,13 +24,15 @@
 
 ## 一、项目定位 / Project Overview
 
+> 🟣 **2026-12-14 当前主线（D1 已确认）**：本仓库当前主线为 **FX × MC 复盘工作台（外汇实盘交易 × Monte Carlo 信号对齐分析，本地优先、只读）**；下文描述的通用日志根因平台为 **冻结远期候选（Phase 5）**，其架构与阶段框架保留备查，不作为本期开发依据。
+
 ### 🇨🇳 中文
 
-**DeepLogTrace** 是一个**本地优先、AI驱动的日志智能分析与根因追溯平台**。目标不是简单的日志检索，而是从海量异构日志中自动完成解析→结构化→向量化→异常检测→语义关联→根因定位的全链路智能化分析，最终以可视化方式呈现结果。核心原则：**数据不出本地、隐私优先、模型可替换、架构可扩展**。
+**DeepLogTrace** 远期定位为一个**本地优先、AI驱动的日志智能分析与根因追溯平台**（冻结至 Phase 5）。当前执行主线为 FX × MC 交易信号对齐复盘：从实盘交易台账与 MC 日频信号出发，完成解析 → 归一化映射 → 全量对齐 → 汇总复算 → 抽样审计 → 规则对比分析，全部产物本地落盘、可复算。通用日志链路（解析→向量化→异常检测→语义检索→根因定位）待远期重启时再启用。核心原则：**数据不出本地、隐私优先、口径先行、只读可复算**。
 
 ### 🇬🇧 English
 
-**DeepLogTrace** is a **local-first, AI-powered platform for intelligent log analysis and root cause tracing**. Rather than simple keyword search, it automates the full pipeline — parsing → structuring → embedding → anomaly detection → semantic correlation → root cause identification — all while keeping your data on-device. Core principles: **data stays local, privacy-first, swappable models, and extensible architecture**.
+**DeepLogTrace**'s long-term vision (frozen to Phase 5) is a **local-first, AI-powered platform for intelligent log analysis and root cause tracing**. The **active main line (D1, 2026-12-14)** is the **FX trades × Monte Carlo signal-alignment review workbench** (local-first, read-only); the generic-logging pipeline below remains the deferred blueprint. Core principles: **data stays local, privacy-first, conventions first, reproducible read-only analysis**.
 
 ---
 
@@ -150,32 +154,59 @@ Data flows forward: Raw Logs → Parsing → Structuring → Feature Engineering
 
 ## 五、模块职责说明 / Module Responsibilities
 
+> ⚠️ 下表 `src/` 下通用日志模块（ingestion / embedding / anomaly / search / llm_analyzer）为 **⛔ 冻结 / 未启用（Phase 5 候选）**，当前为空文件；主线职责由 `scripts/` 分析脚本承担（见 README“脚本说明”）。`app/` 两行属 F4 只读看板/API 建设范围。
+
 | 模块文件 Module         | 主要职责 Responsibility                                                      | 输入 Input                                      | 输出 Output                            | 依赖 Depends On |
 | ----------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------- | --------------- |
-| `src/ingestion.py`    | 日志读取、格式识别、解析结构化Load, detect format, parse & structure         | 原始日志文件Raw log files                       | 结构化日志列表Structured log entries   | —              |
-| `src/embedding.py`    | 文本向量化、向量库管理Text embedding, vector store management                | 结构化日志消息Structured log messages           | 向量 + 索引Embeddings + index          | ingestion       |
-| `src/anomaly.py`      | 异常检测模型训练/推理Anomaly detection model & inference                     | 特征序列Feature sequences                       | 异常分数 + 标记Anomaly scores + flags  | ingestion       |
-| `src/search.py`       | 语义检索、相似度匹配Semantic search, similarity lookup                       | 查询文本/向量Query text or vector               | 匹配结果 + 分数Ranked results + scores | embedding       |
-| `src/llm_analyzer.py` | 根因摘要、上下文生成、修复建议Root cause summary, context generation, advice | 异常记录 + 检索上下文Anomalies + search results | 分析报告Analysis report                | anomaly, search |
-| `src/utils.py`        | 设备检测、通用工具、平台适配Device detection, helpers, platform utils        | —                                              | —                                     | —              |
-| `app/api.py`          | RESTful API 服务层RESTful API service layer                                  | HTTP 请求HTTP requests                          | JSON 响应JSON responses                | all src modules |
-| `app/dashboard.py`    | Streamlit 可视化界面Streamlit UI                                             | API 数据Data from API                           | 图表/看板Charts & dashboard            | api (via HTTP)  |
+| `src/ingestion.py` ⛔冻结 | 日志读取、格式识别、解析结构化 Load, detect format, parse & structure（**冻结/未启用，Phase 5 候选**） | 原始日志文件 Raw log files                       | 结构化日志列表 Structured log entries   | —              |
+| `src/embedding.py` ⛔冻结 | 文本向量化、向量库管理 Text embedding, vector store management（**冻结/未启用**） | 结构化日志消息 Structured log messages           | 向量 + 索引 Embeddings + index          | ingestion       |
+| `src/anomaly.py` ⛔冻结   | 异常检测模型训练/推理 Anomaly detection model & inference（**冻结/未启用**） | 特征序列 Feature sequences                       | 异常分数 + 标记 Anomaly scores + flags  | ingestion       |
+| `src/search.py` ⛔冻结    | 语义检索、相似度匹配 Semantic search, similarity lookup（**冻结/未启用**） | 查询文本/向量 Query text or vector               | 匹配结果 + 分数 Ranked results + scores | embedding       |
+| `src/llm_analyzer.py` ⛔冻结 | 根因摘要、上下文生成、修复建议 Root cause summary, context generation, advice（**冻结/未启用**） | 异常记录 + 检索上下文 Anomalies + search results | 分析报告 Analysis report                | anomaly, search |
+| `src/utils.py`        | 设备检测、通用工具、平台适配 Device detection, helpers, platform utils        | —                                              | —                                     | —              |
+| `app/api.py`          | RESTful API 服务层 F4 只读端点骨架 RESTful API service layer                  | HTTP 请求 HTTP requests                          | JSON 响应 JSON responses                | all src modules（冻结期不依赖） |
+| `app/dashboard.py`    | Streamlit 可视化界面 F4 只读看板（当前消费 win_sizing 产物） Streamlit UI     | API 数据 / `data/processed/` Data                 | 图表/看板 Charts & dashboard            | api (via HTTP)  |
 
 ---
 
 ## 六、分阶段开发路线 / Phased Development Roadmap
 
+### 🟣 Phase 0 — FX × MC 复盘工作台（当前主线，2026-12-14 状态）
+
+> **主线定位（决策点 D1，2026-12-14 确认）**：本仓库当前主线为 **外汇实盘交易（FX trades）× Monte Carlo 信号对齐复盘工作台**，本地优先、只读分析，不接下单执行。通用日志根因平台（ingestion / embedding / anomaly / search / LLM，`src/` 模块）**冻结为 Phase 5 远期候选**；本节之后的 Phase 1–5 框架保留为该远期蓝图，冻结条目已标注。
+
+**已完成项（截至 2026-12-14，产物均可由仓库根脚本复现）：**
+
+- **交易解析与闭合口径清洗**：`data/processed/ai_training_cnn/all_trades.parquet` v2，**9,051 笔 × 27 列**（2026-10-22 → 2026-12-03）；TP 5,109 / SL 2,500 / ACTIVE 1,442；闭合样本 7,609 笔。
+- **数据集校验**：`scripts/validate_dataset.py`，当前 **0 FAIL / 6 WARN**，报告 `data/processed/validation_report.json`。
+- **品种映射**：`config/instrument_map.csv` **30 个品种、五个币种组**（jpy 7 / eur 6 / gbp 5 / chf 4 / commodity 8）；交易侧 13 品种全部覆盖，对齐匹配率 MATCHED 100%。
+- **MC × 实盘全量对齐**：**9,051 笔全部 MATCHED**；明细 `data/processed/mc/mc_trade_full_report.csv`（9,051 行 × 41 列）；**12 张汇总产物**（11 张 `summary_*.csv` + `summary_counterfactual.json`）；复算校验 `verify_alignment_summaries.py` 逐值通过（容差 0.02）；抽样审计 `audit_alignment.py` **20/20 = 100%**；对齐引擎单测 **6/6 通过**（`tests/test_mc_alignment_core.py`）。
+- **口径结论（D2，2026-12-14 正式确认，定义见 `docs/SCHEMA.md` §5）**：闭合主口径 `closed_pl` 合计 **51,865.54 SGD**；1,442 笔 ACTIVE 浮动 `floating_pl` **+1,912.58 SGD** 单列，不计入合计与胜率分母；闭合胜率 **67.76% = 5,156 / 7,609**；`live_101`（8,482 笔，主力 units=10,000）与 `live_small_001`（569 笔，真金白银小额实盘，非模拟仓）两组 P&L **禁止跨组相加**。
+- **辅助分析产物**：`data/processed/win_sizing/`（赢面 × 仓位分层切面与反事实模拟）、离线只读看板 `reports/win_sizing_dashboard.html`。
+
+**进行中项（F3，本期主线任务）：**
+
+- F3-1 一键管线 `scripts/run_pipeline.sh`（原始数据 → 全部产物可复现）；F3-2 周报生成器 `scripts/build_weekly_report.py`。
+- F3-3 规则 R1 货币组相关性（L1 日频版本期交付）；F3-4 规则 R2 高影响事件期降级评估；F3-5 规则 R3 回撤熔断评估；F3-6 样本内外切分验证。
+- 全部规则产出“启用前 vs 启用后”对比，只读分析，不接交易执行。
+
+**冻结项（本期不启动，延后至 Phase 5）：**
+
+- 通用日志 ingestion / embedding / anomaly / search / LLM 根因平台延后至 **Phase 5**；`src/ingestion.py`、`src/embedding.py`、`src/anomaly.py`、`src/search.py`、`src/llm_analyzer.py` 为空文件、未启用；重启前提为主线验证出真实日志分析需求。
+
 ### 🟢 Phase 1 — 数据接入层 / Data Foundation
+
+> ⚠️ **本阶段 checklist 属通用日志平台（B 线）蓝图，整体冻结为 Phase 5 候选；当前主线的数据接入以 `scripts/` 解析脚本为准（`analyze_trades.py`、`parse_logs_v2.py` 等），不依赖下列 `src/` 待办。**
 
 - [X] 项目骨架与目录结构 / Project scaffold & structure
 - [X] API 框架搭建 / API service skeleton
-- [ ] `ingestion.py` — 多格式日志解析 / Multi-format log parser
-- [ ] 时间戳识别与标准化 / Timestamp detection & normalization
-- [ ] 日志模板提取 / Log message template extraction
-- [ ] 单元测试：日志读取 / Unit tests: log loading
+- [ ] ⛔ `ingestion.py` — 多格式日志解析 / Multi-format log parser — **冻结（Phase 5 候选）；当前主线以 `scripts/` 解析脚本为准**
+- [ ] ⛔ 时间戳识别与标准化 / Timestamp detection & normalization — 冻结（Phase 5 候选）
+- [ ] ⛔ 日志模板提取 / Log message template extraction — 冻结（Phase 5 候选）
+- [ ] ⛔ 单元测试：日志读取 / Unit tests: log loading — 冻结（Phase 5 候选；当前有效测试为 `tests/test_mc_alignment_core.py` 6/6）
 
-> **目标：能把日志文件读进来，输出干净的结构化数据。**
-> **Goal: reliably load log files and produce clean structured output.**
+> **目标（远期）：能把日志文件读进来，输出干净的结构化数据。**
+> **Goal (deferred): reliably load log files and produce clean structured output.**
 
 ### 🟡 Phase 2 — 基础分析能力 / Core Analytics
 
