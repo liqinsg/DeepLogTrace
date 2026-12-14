@@ -101,6 +101,7 @@ EVENT_COLUMNS = [
     "account",
     "units",
     "action",
+    "snapshot_meta",    # JSON 快照：顶层标量字段展平（version / last_cycle_id / updated_ts 等）
     "raw_line_idx",
 ]
 
@@ -294,6 +295,10 @@ def parse_json_snapshot_file(path: Path, rel_name: str) -> tuple[list[dict], dic
         aggregates = {"cycles_count": None, "positions_count": None}
 
     iso, raw_ts = _to_iso_ts(snapshot_ts)
+    scalar_meta = {
+        k: v for k, v in obj.items()
+        if not isinstance(v, (dict, list))
+    } if isinstance(obj, dict) else {}
     record = _new_record(
         record_kind="snapshot",
         ts=iso,
@@ -301,14 +306,12 @@ def parse_json_snapshot_file(path: Path, rel_name: str) -> tuple[list[dict], dic
         source_file=rel_name,
         file_type="json_snapshot",
         event=snapshot_type,
-        reason=f"snapshot_keys={','.join(obj.keys())[:200]}" if isinstance(obj, dict) else None,
+        reason=f"snapshot_type={snapshot_type};top_level_keys={','.join(obj.keys())[:200]}" if isinstance(obj, dict) else None,
         positions_count=aggregates.get("positions_count"),
+        account=obj.get("last_cycle_id") if isinstance(obj, dict) else None,
+        snapshot_meta=json.dumps(scalar_meta, ensure_ascii=False, default=str)[:1000],
         raw_line_idx=0,
     )
-    record["message"] = json.dumps(
-        {k: v for k, v in obj.items() if not isinstance(v, (dict, list))},
-        ensure_ascii=False, default=str,
-    )[:1000]
 
     meta = {
         "source_file": rel_name,
