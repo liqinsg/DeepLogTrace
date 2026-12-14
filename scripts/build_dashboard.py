@@ -309,14 +309,31 @@ border-radius:6px;padding:4px 6px;font-size:12px}
     html.append("<p class='muted' style='margin-top:12px'>S2（剔除周二/周日）赢面→71.2% 且净盈亏→5140，"
                 "为“赢面与净值同向”的最优单条规则。</p></div>")
 
-    # 静态：规则层对比（R3 回撤熔断 + 仓位管理）
+    # 静态：规则层对比（R1 + R3 + 仓位管理）
     r3_path = IN_DIR.parent / "rules" / "r3_drawdown_breaker.csv"
     sizing_path = IN_DIR.parent / "rules" / "sizing_rules.csv"
     tiers_path = IN_DIR.parent / "rules" / "pair_tiers.csv"
+    r1hf_path = IN_DIR.parent / "rules" / "r1_direction_filter_hf.csv"
     if r3_path.exists() and sizing_path.exists():
         r3 = pd.read_csv(r3_path)
         sizing = pd.read_csv(sizing_path)
         html.append("<h2>③.5 规则层对比（反事实模拟 · live_101）</h2>")
+
+        # R1-L2 高频技术指标过滤（新增，区分度最强）
+        if r1hf_path.exists():
+            r1hf = pd.read_csv(r1hf_path)
+            html.append("<div class='card'><h3>R1-L2 高频技术指标过滤（H1，区分度最强）</h3>")
+            h1 = r1hf[(r1hf["granularity"] == "H1") & (r1hf["account_group"] == "live_101")]
+            html.append(table(
+                h1[["rule", "filter", "n", "win_rate_pct", "pf"]].to_dict("records"),
+                ["rule", "filter", "n", "win_rate_pct", "pf"],
+                ["规则", "过滤条件", "n", "赢面%", "PF"]))
+            html.append("<p class='muted' style='margin-top:10px'>"
+                        "<b>关键发现</b>：H1 MA 趋势顺势 PF=2.24 vs 逆势 PF=1.12；"
+                        "RSI 超卖(OVERSOLD) PF=2.90 赢面 80%；RSI 超买 PF=1.23 赢面 44%。"
+                        "MA 趋势方向过滤的区分度远强于 MC 方向过滤。</p></div>")
+            html.append("<div class='note ok'><b>R1-L2 结论</b>：MA 趋势顺势 + RSI 非超买 + 低 ATR "
+                        "可组合为强力入场过滤，赢面可从 67% 提升至 77-80%。</div>")
 
         # 仓位管理规则
         html.append("<div class='card'><h3>仓位管理规则（赢面梯度 + 币种组冻结）</h3>")

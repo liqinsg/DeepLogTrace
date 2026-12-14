@@ -251,3 +251,4 @@ venv/
 # 若后续要批量保留 reports 小文档，可取消下一行注释（需置于 *.csv 等否定规则之后）：
 # !reports/**
 .trae-html-share-packages/
+config_oanda.py

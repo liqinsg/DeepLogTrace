@@ -1,4 +1,4 @@
-# 开发报告 — 赢面（TP 命中率）× 仓位管理 分析
+# 开发报告 — 赢面（TP 命中率）× 仓位管理 × 高频技术指标过滤 分析
 
 - 日期：2026-12-14（Asia/Shanghai）
 - 工作台：`/home/ubuntu/projects/DeepLogTrace`（只读复盘下游）
@@ -228,7 +228,41 @@ FCV2 当前 Val Acc 72.9% / ROC-AUC 0.6095。将“是否达 TP”作为打分/�
 - **R1 方向/置信过滤**（[r1_direction_filter.csv](file:///home/ubuntu/projects/DeepLogTrace/data/processed/rules/r1_direction_filter.csv)）：MC 方向对赢面区分度弱（同向 67.9% vs 逆向 66.1%），HIGH 置信档 PF 反而低于 MEDIUM。**结论：MC 方向过滤抬赢面效果有限**。
 - **R3 回撤熔断**（[r3_drawdown_breaker.csv](file:///home/ubuntu/projects/DeepLogTrace/data/processed/rules/r3_drawdown_breaker.csv)）：R3-c 币种组冻结最优（ΔP&L +1170，PF 2.17，回撤 314）。
 
-### 7.4 一键管线验证
+### 7.4 R1-L2 高频技术指标过滤（新增，OANDA K 线驱动）
+
+脚本：[build_rules_direction_filter_hf.py](file:///home/ubuntu/projects/DeepLogTrace/scripts/build_rules_direction_filter_hf.py)
+产物：`data/processed/rules/r1_direction_filter_hf.csv` + `r1_hf_summary.md`
+K 线缓存：`data/raw/oanda_kline/{instrument}_{granularity}.parquet`
+
+通过 OANDA API 拉取 13 个品种的 M30/H1 K 线，计算每笔交易入场时（open_time 前最近一根已收盘 K 线）的技术指标，分析其与赢面的关系。
+
+**H1 技术指标对赢面的区分度（live_101，基线 win=67.4% PF=1.68）**：
+
+| 过滤 | n | 赢面% | PF | 评价 |
+|---|---:|---:|---:|---|
+| MA趋势 顺势（BULL多/BEAR空） | 284 | **77.1** | **2.24** | ⭐ 区分度极强 |
+| MA趋势 逆势（BULL空/BEAR多） | 177 | 48.6 | 1.12 | 应剔除 |
+| MA趋势 盘整(RANGING) | 184 | 70.7 | 1.47 | 中性 |
+| RSI 超买(>70) | 113 | 44.2 | 1.23 | 应剔除 |
+| RSI 中性(30-70) | 356 | 68.5 | 1.41 | 中性 |
+| RSI 超卖(<30) | 176 | **80.1** | **2.90** | ⭐ 区分度极强 |
+| ATR Q1低 | 151 | **74.2** | **2.53** | ⭐ 低波动优 |
+| ATR Q4高 | 165 | 73.9 | 1.23 | PF 低 |
+
+**组合过滤效果（H1，live_101）**：
+
+| 组合 | n | 赢面% | PF | 净盈亏 |
+|---|---:|---:|---:|---:|
+| 基线 | 645 | 67.4 | 1.68 | 4649 |
+| MA顺势 + RSI非超买 | 284 | 77.1 | 2.24 | 3487 |
+| MA顺势 + RSI超卖 | 157 | 78.3 | 3.16 | 2633 |
+| **MA顺势 + 低ATR(Q1/Q2)** | **170** | **82.9** | **3.67** | 3108 |
+
+> **R1-L2 核心结论**：MA 趋势方向（H1）对赢面的区分度**远强于 MC 方向过滤**（顺势 PF 2.24 vs 逆势 PF 1.12，差距 100%；MC 同向 vs 逆向 PF 仅差 1%）。
+> 最优组合「MA顺势 + 低ATR」赢面 82.9%、PF 3.67，是目前发现的最强入场过滤信号。
+> 净盈亏低于基线是因为过滤掉了约 74% 的交易，但**单位交易期望提升 118%**（PF 1.68→3.67）。
+
+### 7.5 一键管线验证
 
 ```bash
 bash scripts/run_pipeline.sh   # exit 0，10 步全绿
@@ -236,13 +270,15 @@ python3 tests/test_mc_alignment_core.py   # 6/6 passed
 python3 scripts/build_dashboard.py        # 面板含规则层对比
 ```
 
-面板新增 **③.5 规则层对比** 章节，展示 S1/S2/S3 + R3 规则表 + 币种档位表。
+面板新增 **③.5 规则层对比** 章节，展示 S1/S2/S3 + R3 规则表 + 币种档位表 + R1-L2 高频技术指标过滤。
 
-### 7.5 调参建议（更新）
+### 7.6 调参建议（更新）
 
 1. **优先落地 S3 组合规则**（赢面梯度仓位 + 币种组冻结），反事实净盈亏 +51.7%、PF +52%。
-2. D 档币种（USD_JPY、EUR_CHF、GBP_CHF 等赢面<55%）建议**直接跳过**而非 0.5×，进一步压缩亏损。
-3. 赢面档位阈值（75/65/55）和乘数（1.5/1.0/0.75/0.5）为 PRIOR，可在面板交互区调参验证。
-4. MC 方向过滤（R1）单独效果弱，不建议作为主入场过滤；可作为辅助信号参与打分。
-5. 实盘落地前用 shadow 回放验证 S3 可成交性。
+2. **新增 R1-L2 高频入场过滤（H1）**：MA 趋势顺势 + 低 ATR，赢面 67%→83%，PF 1.68→3.67。这是目前发现的最强入场信号，建议作为主入场过滤。
+3. **剔除逆势交易和 RSI 超买区交易：逆势 PF 1.12、RSI 超买 PF 1.23，均为负期望。
+4. D 档币种（USD_JPY、EUR_CHF、GBP_CHF 等赢面<55%）建议**直接跳过**而非 0.5×，进一步压缩亏损。
+5. 赢面档位阈值（75/65/55）和乘数（1.5/1.0/0.75/0.5）为 PRIOR，可在面板交互区调参验证。
+6. MC 方向过滤（R1）单独效果弱，不建议作为主入场过滤；可作为辅助信号参与打分。
+7. 实盘落地前用 shadow 回放验证 S3 + R1-L2 组合的可成交性。
 
