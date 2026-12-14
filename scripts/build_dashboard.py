@@ -17,6 +17,11 @@ OUT = BASE_DIR / "reports" / "win_sizing_dashboard.html"
 
 
 def load():
+    if not (IN_DIR / "summary.json").exists():
+        raise SystemExit(
+            f"❌ 未找到分析产物: {IN_DIR / 'summary.json'}\n"
+            "   请先运行:  python scripts/analyze_win_sizing.py\n"
+            "   再运行:    python scripts/build_dashboard.py")
     s = json.loads((IN_DIR / "summary.json").read_text())
     full = (IN_DIR / "trades_enriched.csv").read_text(encoding="utf-8")
     return s, full

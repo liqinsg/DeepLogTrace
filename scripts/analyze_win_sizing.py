@@ -18,6 +18,7 @@ DeepLogTrace — 赢面 (TP-hit) + 仓位管理 分析引擎
 
 from __future__ import annotations
 
+import os
 import json
 import glob
 import sys
@@ -27,14 +28,52 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-# ── 路径配置 ────────────────────────────────────────────────────────────────
+# ── 路径配置（可移植：环境变量 > 邻近目录 > 常见位置） ────────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent
-AI_DIR = Path("/home/ubuntu/projects/ai_training_cnn")
-MC_ARCHIVE = Path("/home/ubuntu/projects/fx_monte_carlo/mc_results")
 OUT_DIR = BASE_DIR / "data" / "processed" / "win_sizing"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 PROFILES = ["profile1", "profile2", "profile3", "profile4"]
+
+
+def _resolve_dir(env_var: str, candidates, validator=None) -> Path | None:
+    """解析数据源目录：优先环境变量，其次按候选列表逐个校验。"""
+    ordered = []
+    if os.environ.get(env_var):
+        ordered.append(Path(os.environ[env_var]).expanduser())
+    ordered += [Path(c).expanduser() for c in candidates]
+    for p in ordered:
+        if p.is_dir() and (validator is None or validator(p)):
+            return p
+    for p in ordered:  # 兜底：存在但不完整也返回，便于报错定位
+        if p.is_dir():
+            return p
+    return None
+
+
+def _has_trades(p: Path) -> bool:
+    return any((p / f"daily_results_{x}").is_dir() for x in PROFILES)
+
+
+def _has_mc(p: Path) -> bool:
+    return any(p.glob("mc_D_*.json"))
+
+
+# ai_training_cnn 数据目录：环境变量 AI_TRAINING_CNN_DIR 可覆盖
+AI_DIR = _resolve_dir("AI_TRAINING_CNN_DIR", [
+    BASE_DIR.parent / "ai_training_cnn",       # 与本项目并列
+    BASE_DIR / "ai_training_cnn",
+    Path.home() / "projects" / "ai_training_cnn",
+    "/home/ubuntu/projects/ai_training_cnn",
+], validator=_has_trades)
+
+# MC 快照归档：环境变量 MC_ARCHIVE_DIR 可覆盖
+MC_ARCHIVE = _resolve_dir("MC_ARCHIVE_DIR", [
+    BASE_DIR.parent / "fx_monte_carlo" / "mc_results",
+    Path.home() / "projects" / "fx_monte_carlo" / "mc_results",
+    BASE_DIR.parent / "mc_results",
+    "/home/ubuntu/projects/fx_monte_carlo/mc_results",
+], validator=_has_mc)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -42,6 +81,12 @@ PROFILES = ["profile1", "profile2", "profile3", "profile4"]
 # ══════════════════════════════════════════════════════════════════════════
 def load_trades() -> pd.DataFrame:
     """合并 daily_results_profile*/ 的交易 CSV，按 (account, trade_id) 去重。"""
+    if AI_DIR is None:
+        raise SystemExit(
+            "❌ 未找到 ai_training_cnn 数据目录。\n"
+            "   请设置环境变量后重试，例如：\n"
+            "   export AI_TRAINING_CNN_DIR=~/projects/ai_training_cnn")
+    print(f"📂 交易数据源: {AI_DIR}")
     frames = []
     for p in PROFILES:
         d = AI_DIR / f"daily_results_{p}"
@@ -114,6 +159,10 @@ def _session(h: int) -> str:
 # ══════════════════════════════════════════════════════════════════════════
 def load_mc() -> pd.DataFrame:
     """解析 MC 归档中所有 Daily 资产包，构建 (pair, gen_utc) 快照表。"""
+    if MC_ARCHIVE is None:
+        print("⚠️ 未找到 MC 归档目录，跳过 MC 对齐（设置 MC_ARCHIVE_DIR 可覆盖）。")
+        return pd.DataFrame(columns=["pair", "gen_utc"])
+    print(f"📂 MC 数据源: {MC_ARCHIVE}")
     rows = []
     files = sorted(glob.glob(str(MC_ARCHIVE / "mc_D_*.json")))
     for f in files:
