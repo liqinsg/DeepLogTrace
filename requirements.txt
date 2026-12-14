@@ -1,41 +1,12 @@
 # ==========================================
-# DeepLogTrace — Dependencies
-# Optimized for Apple Silicon (M6, 32GB)
+# DeepLogTrace — 核心依赖（F1–F3 验证链 + shadow 解析实测必需）
+# 清点方法：grep -rnE "^(import|from)" scripts/ app/ src/ tests/ config/
+# 仅保留“实测被 import”或为其硬依赖（parquet 引擎）的包；重型可选依赖见
+# requirements-extras.txt；逐版本复现快照见 requirements-lock.txt。
+# 安装：pip install -r requirements.txt
 # ==========================================
 
-# Core
-# python>=3.10,<3.14
-# pip>=24.0
-
-# Data processing
-numpy>=1.26.0
-pandas>=2.2.0
-polars>=0.20.0
-pyarrow>=15.0.0
-
-# ML & Deep Learning — MPS/Metal acceleration
-torch>=2.3.0
-sentence-transformers>=2.7.0
-scikit-learn>=1.4.0
-
-# MLX — Apple Silicon native acceleration
-mlx>=0.15.0; platform_system == "Darwin" and platform_machine == "arm64"
-mlx-lm>=0.15.0; platform_system == "Darwin" and platform_machine == "arm64"
-
-# Vector Database
-chromadb>=0.4.0
-
-# API & Web
-fastapi>=0.110.0
-uvicorn>=0.29.0
-streamlit>=1.33.0
-pydantic>=2.6.0
-
-# Logging & utils
-python-json-logger>=2.0.0
-pyyaml>=6.0
-tqdm>=4.66.0
-rich>=13.7.0
-
-# Optional — LLM serving via Ollama Python client
-ollama>=0.2.0
+# ── 数据处理（验证链六步 + 单测 + parse_shadow_logs.py 直接 import）───
+numpy>=1.26.0            # scripts/*.py：import numpy as np（mc_trade_full_analysis / mc_alignment_core / analyze_trades 等）
+pandas>=2.2.0            # scripts/*.py、tests/test_mc_alignment_core.py：import pandas as pd
+pyarrow>=15.0.0          # pandas parquet 引擎：all_trades.parquet 读取、shadow_events.parquet 写入（无直接 import，但缺它读写 parquet 失败）

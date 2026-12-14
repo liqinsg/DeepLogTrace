@@ -221,10 +221,29 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-data/
-# Data & output
-mc_results/
-*.csv
-*.json.log
-__pycache__/
 
+# ── F1-7 仓库归位（2026-12-14 定稿）──────────────────────────────
+# 全部数据产物输出（含 ai_training_cnn/、mc/、shadow/、win_sizing/、rules/ 等子目录）
+data/
+# MC 历史快照目录（含本地软链）
+mc_results/
+# 大体积中间产物：parquet 事件/明细、日志、jsonl 事件流
+*.parquet
+*.json.log
+# Python 缓存与虚拟环境
+__pycache__/
+venv/
+# 环境变量与密钥
+.env
+.envrc
+# 临时 / 备份 / 编辑器交换文件
+*.tmp
+*.bak
+*.swp
+# 根目录历史散落 CSV（已统一移位 data/processed/mc/；全局 *.csv 兜底防止再次散落到根目录）
+# 注：已被 git 跟踪的历史 CSV 不受影响，规则只拦截新增/未跟踪文件。
+*.csv
+# reports/ 策略：Markdown/HTML 小文档可按需 git add -f 显式保留；
+# 其下生成的大体积数据（csv/parquet/日志）已由上方 *.csv / *.parquet 等规则忽略。
+# 若后续要批量保留 reports 小文档，可取消下一行注释（需置于 *.csv 等否定规则之后）：
+# !reports/**

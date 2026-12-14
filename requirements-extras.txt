@@ -1,0 +1,32 @@
+# ==========================================
+# DeepLogTrace — 可选重型依赖（未进入 F1–F3 核心验证链）
+# 适用范围：app/（FastAPI 服务 / Streamlit 面板）、src/（ML 与向量检索占位模块）、
+# 未来 LLM/嵌入扩展。不安装不影响验证链六步与 tests/test_mc_alignment_core.py。
+# 安装：pip install -r requirements-extras.txt
+# 清点依据：以下包在 scripts/ app/ src/ tests/ 中均无核心链路直接 import，
+# 仅出现在 app/src 的可选模块或当前为空的预留文件中。
+# ==========================================
+
+# ── 深度学习 / Apple Silicon 设备加速 ──────────────────────────────
+torch>=2.3.0                    # src/utils.py:17 顶层 import torch（MPS/CPU 设备选择）
+sentence-transformers>=2.7.0    # 预留语义嵌入（src/embedding.py 当前为空）；核心链路无 import
+scikit-learn>=1.4.0             # 预留建模工具；全仓无 import sklearn
+mlx>=0.15.0; platform_system == "Darwin" and platform_machine == "arm64"     # src/utils.py:31/41、app/api.py:58/64 条件 import mlx.core
+mlx-lm>=0.15.0; platform_system == "Darwin" and platform_machine == "arm64" # Apple Silicon 本地 LM 推理预留；无直接 import
+
+# ── 向量检索 ──────────────────────────────────────────────────────
+chromadb>=0.4.0                 # src/utils.py:98 条件 import（向量库占位检查）
+
+# ── API 服务 / 面板 ───────────────────────────────────────────────
+fastapi>=0.110.0                # app/api.py:5 from fastapi import FastAPI, HTTPException
+uvicorn>=0.29.0                 # app/api.py:117 条件 import uvicorn（服务启动）
+streamlit>=1.33.0               # app/dashboard.py:16 import streamlit as st
+pydantic>=2.6.0                 # app/api.py:6 from pydantic import BaseModel
+
+# ── 其他预留工具（当前代码无 import，保留以备扩展）─────────────────
+polars>=0.20.0                  # src/utils.py:94 条件 import；核心链路统一使用 pandas，未使用 polars
+ollama>=0.2.0                   # LLM 客户端预留；全仓无 import ollama
+python-json-logger>=2.0.0       # 结构化日志预留；全仓无 import
+pyyaml>=6.0                     # 配置解析预留；config/settings.py 仅使用 os / pathlib，无 import yaml
+tqdm>=4.66.0                    # 进度条预留；全仓无 import
+rich>=13.7.0                    # 终端美化预留；全仓无 import

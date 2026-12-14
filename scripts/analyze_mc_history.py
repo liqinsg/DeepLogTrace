@@ -12,8 +12,12 @@ from collections import defaultdict
 import pandas as pd
 
 # ─── CONFIG ───────────────────────────────────────────────────────
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MC_DIR = "mc_results"
 FILE_PATTERN = os.path.join(MC_DIR, "mc_D_all_pairs_*.json")
+# F1-7 归位：输出统一到 data/processed/mc/（原仓库根散落 CSV）
+OUT_DIR = os.path.join(ROOT, "data", "processed", "mc")
+os.makedirs(OUT_DIR, exist_ok=True)
 THRESHOLD = 0.55  # confidence threshold τ
 REFERENCE_DATE = None  # set to filter: "2026-12-04" or None=all
 
@@ -190,13 +194,13 @@ def analyze(df):
             "fib_zone", "fib_action", "regime"]
     print(latest[cols].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
     
-    # Save to CSV for further analysis
-    out_csv = "mc_analysis_report.csv"
+    # Save to CSV for further analysis（F1-7：统一落到 data/processed/mc/）
+    out_csv = os.path.join(OUT_DIR, "mc_analysis_report.csv")
     df.to_csv(out_csv, index=False)
     print(f"\n💾 Full data saved to: {out_csv}")
-    
+
     # High-confidence signals CSV
-    hc_csv = "mc_analysis_highconf.csv"
+    hc_csv = os.path.join(OUT_DIR, "mc_analysis_highconf.csv")
     high_conf.to_csv(hc_csv, index=False)
     print(f"💾 High-confidence signals saved to: {hc_csv}")
     
