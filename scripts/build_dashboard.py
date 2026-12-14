@@ -306,8 +306,12 @@ border-radius:6px;padding:4px 6px;font-size:12px}
     html.append(table(fbt, ["scenario", "n", "win_rate_pct", "avg_win", "avg_loss",
                             "profit_factor", "expectancy_per_trade", "total_pl"],
                       ["场景", "n", "赢面%", "平均盈", "平均亏", "PF", "期望/笔", "净盈亏"]))
-    html.append("<p class='muted' style='margin-top:12px'>S2（剔除周二/周日）赢面→71.2% 且净盈亏→5140，"
-                "为“赢面与净值同向”的最优单条规则。</p></div>")
+    _single = [r for r in fbt if r["scenario"].startswith(("S1", "S2", "S3"))]
+    if _single:
+        _bfb = max(_single, key=lambda r: r["total_pl"])
+        html.append(f"<p class='muted' style='margin-top:12px'>{_bfb['scenario']} 赢面→{_bfb['win_rate_pct']}% "
+                    f"且净盈亏→{_bfb['total_pl']:,.0f}，为“赢面与净值同向”的最优单条规则。</p>")
+    html.append("</div>")
 
     # 静态：规则层对比（R1 + R3 + 仓位管理）
     r3_path = IN_DIR.parent / "rules" / "r3_drawdown_breaker.csv"
@@ -328,12 +332,29 @@ border-radius:6px;padding:4px 6px;font-size:12px}
                 h1[["rule", "filter", "n", "win_rate_pct", "pf"]].to_dict("records"),
                 ["rule", "filter", "n", "win_rate_pct", "pf"],
                 ["规则", "过滤条件", "n", "赢面%", "PF"]))
-            html.append("<p class='muted' style='margin-top:10px'>"
-                        "<b>关键发现</b>：H1 MA 趋势顺势 PF=2.24 vs 逆势 PF=1.12；"
-                        "RSI 超卖(OVERSOLD) PF=2.90 赢面 80%；RSI 超买 PF=1.23 赢面 44%。"
-                        "MA 趋势方向过滤的区分度远强于 MC 方向过滤。</p></div>")
-            html.append("<div class='note ok'><b>R1-L2 结论</b>：MA 趋势顺势 + RSI 非超买 + 低 ATR "
-                        "可组合为强力入场过滤，赢面可从 67% 提升至 77-80%。</div>")
+
+            def _hf(rule, pref):
+                m = h1[(h1["rule"] == rule) & (h1["filter"].str.startswith(pref))]
+                return m.iloc[0] if len(m) else None
+
+            _bs = h1[h1["rule"] == "baseline"]
+            _mt, _mi = _hf("ma_trend", "顺势"), _hf("ma_trend", "逆势")
+            _ovs, _ovb = _hf("rsi", "RSI_OVERSOLD"), _hf("rsi", "RSI_OVERBOUGHT")
+            if all(x is not None for x in (_mt, _mi, _ovs, _ovb)):
+                html.append("<p class='muted' style='margin-top:10px'>"
+                            "<b>关键发现</b>："
+                            f"H1 MA 趋势顺势 PF={_mt['pf']:.2f} vs 逆势 PF={_mi['pf']:.2f}；"
+                            f"RSI 超卖(OVERSOLD) PF={_ovs['pf']:.2f} 赢面 {_ovs['win_rate_pct']:.0f}%；"
+                            f"RSI 超买 PF={_ovb['pf']:.2f} 赢面 {_ovb['win_rate_pct']:.0f}%。"
+                            "MA 趋势方向过滤的区分度远强于 MC 方向过滤。</p>")
+            html.append("</div>")
+            if all(x is not None for x in (_mt, _ovs)) and len(_bs):
+                _b0 = _bs.iloc[0]
+                _hi = max(_mt["win_rate_pct"], _ovs["win_rate_pct"])
+                _lo = min(_mt["win_rate_pct"], _ovs["win_rate_pct"])
+                html.append("<div class='note ok'><b>R1-L2 结论</b>：MA 趋势顺势 + RSI 非超买 + 低 ATR "
+                            f"可组合为强力入场过滤，赢面可从 {_b0['win_rate_pct']:.0f}% "
+                            f"提升至 {_lo:.0f}-{_hi:.0f}%。</div>")
 
         # 仓位管理规则
         html.append("<div class='card'><h3>仓位管理规则（赢面梯度 + 币种组冻结）</h3>")
@@ -378,21 +399,37 @@ border-radius:6px;padding:4px 6px;font-size:12px}
     html.append(table(geom, ["exit_reason", "n", "tp_dist_mean", "sl_dist_mean",
                              "rr_planned_mean", "pips_mean"],
                       ["出场", "n", "TP距离(avg)", "SL距离(avg)", "计划R:R(avg)", "实际pips均值"]))
-    html.append("<p class='muted' style='margin-top:12px'>TP 单平均 +42 pips、SL 单平均 −55 pips → "
-                "高命中、小赚大亏，净值全靠 66% 赢面。</p></div>")
+    _gtp = next((r for r in geom if r["exit_reason"] == "TP"), None)
+    _gsl = next((r for r in geom if r["exit_reason"] == "SL"), None)
+    if _gtp and _gsl:
+        html.append(f"<p class='muted' style='margin-top:12px'>TP 单平均 {_gtp['pips_mean']:+.0f} pips、"
+                    f"SL 单平均 {_gsl['pips_mean']:+.0f} pips → 高命中、小赚大亏，"
+                    f"净值全靠 {ov['win_rate_pct']:.0f}% 赢面。</p>")
+    html.append("</div>")
 
     # 建议
     html.append("<h2>⑤ 调参建议（PRIOR · 待审批）</h2>")
     html.append("<div class='note ok'><b>建议 1｜入场赢面过滤</b><br>"
                 "主力腿 AUD_USD / EUR_USD / GBP_USD / AUD_JPY；对赢面&lt;55% 的品种降频或抬门槛。</div>")
-    html.append("<div class='note ok'><b>建议 2｜时段/星期闸门</b><br>"
-                "排除周二、周日（赢面 43.1% / 53.8% 且净值为负）；优先周四/周五与 NY-Late。</div>")
-    html.append("<div class='note ok'><b>建议 3｜波动率闸门</b><br>"
-                "Q3/Q4 赢面降至约 60%，维持低波动优先的门控。</div>")
+    _dow = {r["dow"]: r for r in cuts.get("by_dow", [])}
+    _tue, _sun = _dow.get("Tuesday"), _dow.get("Sunday")
+    if _tue and _sun:
+        _msg2 = (f"排除周二、周日（赢面 {_tue['win_rate_pct']:.1f}% / {_sun['win_rate_pct']:.1f}% 且净值为负）；"
+                 "优先周四/周五与 NY-Late。")
+    else:
+        _msg2 = "排除低赢面且净值为负的星期；优先高赢面星期与时段。"
+    html.append("<div class='note ok'><b>建议 2｜时段/星期闸门</b><br>" + _msg2 + "</div>")
+    _vol = {r["mc_vol_bucket"]: r for r in cuts.get("by_mc_vol", [])}
+    _q34 = [v["win_rate_pct"] for k, v in _vol.items() if k.startswith(("Q3", "Q4"))]
+    _msg3 = (f"Q3/Q4 赢面降至约 {min(_q34):.0f}%，维持低波动优先的门控。"
+             if _q34 else "维持低波动优先的门控。")
+    html.append("<div class='note ok'><b>建议 3｜波动率闸门</b><br>" + _msg3 + "</div>")
     html.append("<div class='note warn'><b>建议 4｜赢面梯度仓位（核心）</b><br>"
                 "把固定手数改为按赢面档位乘数（可用上方交互台调参验证），设上限与多样性约束。</div>")
-    html.append("<div class='note warn'><b>建议 5｜修复 LIVE 腿</b><br>"
-                "LIVE 已了结 66 笔、units≈1.65、净值≈0，无法验证 demo 赢面。</div>")
+    _lv = next((r for r in cuts.get("by_acct_type", []) if r["acct_type"] == "LIVE"), None)
+    _msg5 = (f"LIVE 已了结 {_lv['n']} 笔、units≈{_lv['avg_units']:.2f}、净值≈{_lv['total_pl']:.0f}，"
+             "无法验证 demo 赢面。" if _lv else "LIVE 样本不足，无法验证 demo 赢面。")
+    html.append("<div class='note warn'><b>建议 5｜修复 LIVE 腿</b><br>" + _msg5 + "</div>")
 
     html.append("</div>")
 

@@ -1,6 +1,6 @@
 # DeepLogTrace — FX × MC 复盘工作台开发计划（中文版）
 
-> **状态：执行中 v1.5（2026-12-14）— D2 已关闭；F0-1~F0-4、F1-1/F1-2/F1-4/F1-5/F1-6/F1-7/F1-8/F1-9、F2-1~F2-6、F3-0/F3-1/F3-2/F3-3/F3-5 完成；F1-3（权益百分比待资金曲线）、F3-4（R2 待外部事件日历源）局部阻塞；F3-6 与 F4 待推进**
+> **状态：执行中 v1.7（2026-12-14）— D2 已关闭；F0-1~F0-4、F1-1/F1-2/F1-4/F1-5/F1-6/F1-7/F1-8/F1-9、F2-1~F2-6、F3-0/F3-1/F3-2/F3-3/F3-5/F3-6、F4-1~F4-5 完成；F1-3（权益百分比待资金曲线）、F3-4（R2 待外部事件日历源）局部阻塞**
 > 创建日期：2026-12-14 · 数据快照基线日期：2026-12-14（读取仓库实际产物）
 > 主线：外汇交易实盘 × Monte Carlo 信号对齐分析工作台
 > 关联文档：`docs/tech_roadmap_cn.md`（远景架构，本计划为其 Phase 0 增补执行层）、`README.md`
@@ -249,7 +249,7 @@
 | F3-3 | P1 | **R1-L1 本期交付＝闭合样本 MC 日频方向/置信过滤规则对比**（在原滚动相关性口径基础上，以现有闭合明细可复算部分先行交付）：维度＝同向/逆向、HIGH/MEDIUM/LOW 档、`mc_verdict`、币种组、高置信（≥0.55）开关、组合条件；每组 n、胜率、闭合 P&L、PF、资格档（n≥1000 可结论 / 300–999 有限参考 / <300 不结论），附剔除对照行。滚动组内相关性（20 日窗口、≥0.75 减半/≥0.85 冻结）随 R1-L2 前置数据齐备后再补；R1-L2 高频版仅可行性文档 | `data/processed/rules/r1_direction_filter.csv`（102 行）+ `r1_direction_filter_summary.md` + `r1_l2_feasibility.md` | 闭合 n=7,609、closed_pl=51,865.54 SGD（复算差值 +0.0000）；live_101 n=7,333/PF 1.6196 可结论；live_small_001 n=276 不结论；L2 无回测数字 | [x] |
 | F3-4 | P2 | **R2 高影响事件期降级：降级为书面规则 + 字段预留**。无外部经济日历 feed、无 `.env`/token，本期不模拟事件日 P&L、不编造滑点；手册含预锁/恢复倍率表（0.0/0.5/1.0）与预留字段，未来由 `status=active` 日历行驱动 | `data/processed/rules/r2_event_downgrade.md`；`config/event_calendar.csv` schema 占位 | 规则手册与字段预留成文；明确休眠状态；待日历数据源接入后再产出对比表 | [!] |
 | F3-5 | — | R3 回撤熔断评估器（闭合 P&L 序列层面反事实缩放，无外部行情）：R3-a 连亏 N 笔减半（N=3/5）、R3-b 回撤超毛盈利 5%/10% 减半、R3-c 币种组连亏 3 笔冻结；按 `(account_group, profile)` 子序列模拟，不交错拼接；倍数只缩放历史 P&L | `data/processed/rules/r3_drawdown_breaker.csv`（12 行）+ `r3_trigger_log.csv`（549 条）+ `r3_drawdown_breaker_summary.md` | 基线 live_101 最大回撤 3,811.49 SGD、最长连亏 110；变体触发次数/回撤压缩成文；摘要声明 ΔP&L 为机械压缩值、非收益预期；无权益净值曲线（F1-3 阻塞保留） | [x] |
-| F3-6 | — | 样本内外切分：样本内 2026-10-22 → 11-30 调参，样本外 12-01 → 至今验证；规则参数不得使用样本外信息拟合 | `reports/rules/validation_split.md` | 每份规则对比表分别给出样本内/样本外两行数字；过拟合规则被标注 | [ ] |
+| F3-6 | — | 样本内外切分：样本内 2026-10-22 → 11-30 调参，样本外 12-01 → 至今验证；规则参数不得使用样本外信息拟合 | `reports/rules/validation_split.md` + `data/processed/rules/validation_split.csv`（228 行）+ `scripts/build_validation_split.py`（接入 `run_pipeline.sh` ⑧f） | 每份规则对比表分别给出样本内/样本外两行数字；过拟合规则被标注 | [x] |
 
 **DoD（G2/G3）**：`run_pipeline.sh` 全流程通过；R1-L1、R2、R3 三份规则对比表齐全（R1-L2 仅可行性结论）；样本外验证结论成文（采纳 / 不采纳 / 继续观察三选一）。
 
@@ -261,11 +261,18 @@
 
 | 任务 | 动作 | 产出 | 验收标准 | 状态 |
 |---|---|---|---|---|
-| F4-1 | Streamlit 看板骨架 `app/dashboard.py`：四个页签——概览（净值/回撤曲线）、品种盈亏、时段表现、MC 置信度分层 | 可启动的 dashboard | `./start.sh` 选项 1 能打开页面且四页签有数据 | [ ] |
-| F4-2 | 数据读取层：直接读 `data/processed/` parquet/csv，不经过 API 也可运行；列名以 SCHEMA.md 为准 | `app/data_loader.py` | 看板在 F1 清洗版数据上正常渲染 | [ ] |
-| F4-3 | API 真实化：替换 `app/api.py` 四个 placeholder，实现 `/api/trades/summary`、`/api/trades/by-instrument`、`/api/mc/signals`、`/api/alignment/report` 只读端点 | 可用 API | `/docs` 可见接口；返回 JSON 与汇总表数字一致 | [ ] |
-| F4-4 | 风控规则结果页（**依赖 F3-3 ~ F3-5 产物；未就绪时该页签隐藏或显示占位说明**）：三条规则对比表 + 触发记录查看 | 看板页签 5 | 只读展示 F3 产物，无下单操作入口；F3 未完成时不阻塞前四个核心页签 | [ ] |
-| F4-5 | 看板数据层与 API 冒烟测试：`tests/test_api.py` 用 TestClient 覆盖核心端点；`tests/test_dataloader.py` 覆盖 `app/data_loader.py` 读取路径（与 G5 的核心逻辑单测分工：G5 管解析/统计/对齐，F4-5 管展示层） | 测试通过 | `pytest` 全绿；展示层测试不依赖规则回测产物 | [ ] |
+| F4-1 | Streamlit 看板骨架 `app/dashboard.py`：四个页签——概览（净值/回撤曲线）、品种盈亏、时段表现、MC 置信度分层 | 可启动的 dashboard | `./start.sh` 选项 1 能打开页面且四页签有数据 | [x] |
+| F4-2 | 数据读取层：直接读 `data/processed/` parquet/csv，不经过 API 也可运行；列名以 SCHEMA.md 为准 | `app/data_loader.py` | 看板在 F1 清洗版数据上正常渲染 | [x] |
+| F4-3 | API 真实化：替换 `app/api.py` 四个 placeholder，实现 `/api/trades/summary`、`/api/trades/by-instrument`、`/api/mc/signals`、`/api/alignment/report` 只读端点 | 可用 API | `/docs` 可见接口；返回 JSON 与汇总表数字一致 | [x] |
+| F4-4 | 风控规则结果页（**依赖 F3-3 ~ F3-5 产物；未就绪时该页签隐藏或显示占位说明**）：三条规则对比表 + 触发记录查看 | 看板页签 5 | 只读展示 F3 产物，无下单操作入口；F3 未完成时不阻塞前四个核心页签 | [x] |
+| F4-5 | 看板数据层与 API 冒烟测试：`tests/test_api.py` 用 TestClient 覆盖核心端点；`tests/test_dataloader.py` 覆盖 `app/data_loader.py` 读取路径（与 G5 的核心逻辑单测分工：G5 管解析/统计/对齐，F4-5 管展示层） | 测试通过 | `pytest` 全绿；展示层测试不依赖规则回测产物 | [x] |
+
+> **F4 完成记录（2026-12-14）**：
+> - F4-1：`app/dashboard.py` 六页签（① 概览 / ② 品种盈亏 / ③ 时段表现 / ④ MC 置信度分层 / ⑤ 规则结果 / ⑥ 赢面×仓位）；Streamlit AppTest 无头复验 **exception count = 0**；概览指标＝闭合 711 / 胜率 66.81% / closed_pl 4,649.44 / floating 65.75 / 总行数 845。概览曲线按 `close_time` 聚合取末值修复重复标签 reindex 错误。
+> - F4-2：`app/data_loader.py` 只读数据层；复算与管线自检一致（845/711/475/4,649.44）；缺文件返回空 DF + stderr 告警，不抛异常。
+> - F4-3：`app/api.py` 四只读端点（`/health`、`/api/trades/summary`、`/api/trades/by-instrument`、`/api/mc/signals`、`/api/alignment/report`）自测通过；`/api/trades/summary` 缺数据时 503 兜底。
+> - F4-4：规则页签只读加载 6 张 F3 产物表（R1-L1 102 行 / R1-L2 43 行 / R1-L1×R1-L2 42 行 / R3 12 行 / 仓位 8 行 / 样本内外切分 228 行），无任何下单入口。
+> - F4-5：`tests/test_dataloader.py` 7/7、`tests/test_api.py` 5/5 通过（Python `assert` 直跑，兼容 pytest 发现）。
 
 **DoD（G4）**：四个核心页签数据完整、API 端点可用、展示层冒烟测试通过；规则页签在 F3 产物就绪后可渲染；页面无任何写入交易/下单功能。
 
@@ -405,19 +412,19 @@ DeepLogTrace/
 - [x] F3-3 R1-L1 闭合样本方向/置信过滤规则对比（P1；`r1_direction_filter.csv` 102 行 + 摘要；闭合 n=7,609、closed_pl=51,865.54；三档资格标注；L2 仅可行性文档）
 - [!] F3-4 R2 事件期降级（P2；降级为书面规则手册 + 字段预留；阻塞＝无外部事件日历 feed，待数据源接入后补事件日对比表）
 - [x] F3-5 R3 回撤熔断规则评估（`r3_drawdown_breaker.csv` 12 行 + `r3_trigger_log.csv` 549 条 + 摘要；仅 P&L 序列缩放模拟，无权益净值曲线）
-- [ ] F3-6 样本内外切分验证（G3；下一轮）
+- [x] F3-6 样本内外切分验证（G3；`build_validation_split.py`；样本内 n=569 / 样本外 n=142，7 张规则表各样本内/外两行，过拟合标注 1 条，结论「继续观察」；接入管线 ⑧f）
 
 ### F4 最小可视化与服务化（D3：与 F3 穿插；核心页签不依赖规则产物）
-- [ ] F4-1 Streamlit 四个核心页签骨架（G4）
-- [ ] F4-2 看板数据读取层
-- [ ] F4-3 API 四个只读真实端点
-- [ ] F4-4 规则结果展示页（依赖 F3-3 ~ F3-5 产物）
-- [ ] F4-5 展示层冒烟测试：数据层 + API（与 G5 分工）
+- [x] F4-1 Streamlit 六个页签骨架（G4；核心四页签 + 规则结果 + 赢面×仓位；AppTest 无头复验 0 异常）
+- [x] F4-2 看板数据读取层（`app/data_loader.py`；复算 845/711/475/4,649.44 与管线自检一致）
+- [x] F4-3 API 四个只读真实端点（`/health`、`/api/trades/summary`、`/api/trades/by-instrument`、`/api/mc/signals`、`/api/alignment/report`；自测通过）
+- [x] F4-4 规则结果展示页（只读加载 6 张 F3 产物表，无下单入口）
+- [x] F4-5 展示层冒烟测试：数据层 7/7 + API 5/5（与 G5 分工）
 
 ### F5 远期候选（冻结，不勾选启动）
 - [ ] embedding / anomaly / search / llm_analyzer（待启动前提满足后重估）
 
-**总体进度：** F0 `4/4` · F1 `8/9`（F1-3 [!]：权益百分比待资金余额序列；金额口径已交付）· F2 `6/6` · F3 `5/7`（F3-4 [!] 待事件日历外部源；F3-6 样本外切分未做）· F4 `0/5` · F5 冻结
+**总体进度：** F0 `4/4` · F1 `8/9`（F1-3 [!]：权益百分比待资金余额序列；金额口径已交付）· F2 `6/6` · F3 `6/7`（F3-4 [!] 待事件日历外部源）· F4 `5/5` · F5 冻结
 
 ---
 
@@ -431,6 +438,8 @@ DeepLogTrace/
 | v1.3 | 2026-12-14 | 执行进展回填：F1-5 校验器（0 FAIL / 6 WARN，脏数据 3 FAIL）；F2-1 修复全量分析脚本；F2-2 共享引擎 `mc_alignment_core.py` + 6 单测；F1-8 品种映射 `config/instrument_map.csv`（30 品种五组）+ `docs/SCHEMA.md` §3；F2-3 覆盖统计（MATCHED 100%）；F2-4 `signal_age_hours`（中位 8.28h）；F2-5 八组汇总 + 复算校验 7/7；F2-6 抽样审计 20/20；新增产物 `data/processed/mc/README.md` 口径说明。D2 仍阻塞 F0-3/F1-2 | — |
 | v1.4 | 2026-12-14 | **D2 关闭**：四项口径正式写入 `docs/SCHEMA.md` §5（SGD 金额、1 unit≈1 SGD、001 组为真金小额仓、ACTIVE 浮动不计入合计）；F0-3/F0-4、F1-2 完成：`analyze_trades.py` v2 输出 `account_group/is_active/closed_pl/floating_pl`，新增 `account_group_summary.csv`；校验器改为分组识别 + 闭合/浮动勾稽（差 >1 SGD 判 FAIL）；F1-3 局部交付（闭合/含浮动回撤金额 + 占毛利百分比；权益百分比待资金曲线）；反事实 JSON 增 `closed_total_pl` 风控主口径列；Q2 缓解、Q10 关闭；临时假设 A1–A4 作废替换 | — |
 | v1.5 | 2026-12-14 | **F0/F1 收尾 + F3 规则层首轮交付**：① F0-1 完成——`README.md` v0.3.0 按 FX×MC 主线重写（六步验证链命令、真实脚本/产物清单、D2 口径四条、`src/ingestion.py` 不再列为下一步），`tech_roadmap_cn.md` 增 Phase 0 现状节并冻结通用日志模块，最新英文 roadmap 对等同步；F0-2 随规范路径定稿关闭（`docs/SCHEMA.md` v0.3）。② F1-4/F1-9 完成——`scripts/parse_shadow_logs.py` 接入 `data/raw/gemini_ai/logs/` 41 个源文件，`data/processed/shadow/` 产出 9,532 行事件明细 + 逐文件对账；老 fx_bot 0 行根因实证为目录错指 + 管道格式正则未命中（5 个空文件为次因）；大纯文本日志物理行解析率低，按原因分桶如实登记不硬凑。③ F1-6 完成——核心 `numpy/pandas/pyarrow` 入 `requirements.txt`，重型依赖入 `requirements-extras.txt`，`requirements-lock.txt` 全量快照。④ F1-7 完成——根目录 MC CSV 归位 `data/processed/mc/`，`.gitignore` 定稿，清理提交 `d88a159`/`1508235`。⑤ F3-1 完成——`scripts/run_pipeline.sh` 一键管线实跑 exit 0（shadow 与规则脚本存在性守卫）。⑥ F3-3 完成——`data/processed/rules/r1_direction_filter.csv`（102 行，同向/逆向 × 置信档 × 币种组 × 高置信开关，三档资格标注；闭合 n=7,609、closed_pl=51,865.54 SGD 复算差值 +0.0000）；R1-L2 仅出可行性文档（缺 OANDA token/K 线管道/.env）。⑦ F3-5 完成——`r3_drawdown_breaker.csv`（12 行）+ `r3_trigger_log.csv`（549 条）；仅 P&L 序列反事实缩放，不输出权益曲线。⑧ F3-2 完成——`build_weekly_report.py` + `reports/weekly/2026-W48.*`（本周 n=394、胜率 54.57%、closed_pl=508.96 SGD 有限参考档）。⑨ F3-0 完成——`config/instrument_groups.csv` 五组派生表、`event_calendar.csv` schema 占位与降级 README；F3-4 降级为 `r2_event_downgrade.md` 书面规则 + 字段预留（[!] 待外部事件日历源，不编造事件数字）。⑩ 验证链六步全绿、`verify_alignment_summaries.py` ALL CHECKS PASSED、单测 6/6；遗留阻塞：F1-3 权益百分比待余额序列、F3-4 待事件日历 feed、F3-6 样本外切分未做、F4 未启动 | — |
+| v1.6 | 2026-12-14 | **F3-6 完成**：新增 `scripts/build_validation_split.py`——按 `close_time` 切样本内（≤2026-11-30、n=569）/样本外（12-01 起、n=142），直接复用 R1-L1 / R1-L2（M30/H1）/ 组合 / R3 / 仓位管理各规则脚本定义（口径单一来源），落实无泄漏约束（ATR 四分位边界、币种赢面档位仅用样本内拟合后原样应用到样本外；先验阈值不随窗口变化）。产出 `reports/rules/validation_split.md`（7 张规则表各样本内/外两行 + 过拟合标注 1 条：R3-a N=5 样本内 +212.59 / 样本外 -4.18，结论「继续观察」）+ `data/processed/rules/validation_split.csv`（228 行）；接入 `run_pipeline.sh` ⑧f，整条管线跑通 exit 0。**资格三档正式化**：抽 `scripts/rules_common.py` 为单一来源（n≥1000 可结论 / 300–999 有限参考 / <300 不结论），各规则脚本改引用。**F4 启动**：`app/data_loader.py` 数据读取层、`app/dashboard.py` 四核心页签 + 规则结果页签、`app/api.py` 四个只读真实端点、`tests/test_api.py` + `tests/test_dataloader.py` 展示层冒烟测试。遗留阻塞不变：F1-3 权益百分比待余额序列、F3-4 待事件日历 feed | — |
+| v1.7 | 2026-12-14 | **F4 全部完成（5/5）**：① F4-1 `app/dashboard.py` 六页签（概览/品种盈亏/时段表现/MC 置信度分层/规则结果/赢面×仓位）；修复概览累计曲线 `close_time` 重复标签 reindex 错误（改为按 `close_time` 分组取末值使索引唯一）；Streamlit AppTest 无头复验 **0 异常**，概览指标＝闭合 711 / 胜率 66.81% / closed_pl 4,649.44 / floating 65.75 / 总行数 845。② F4-2 `app/data_loader.py` 只读数据层（lru_cache；缺文件返回空 DF + stderr 告警不抛异常）。③ F4-3 `app/api.py` 四只读端点真实化（`/api/trades/summary` 缺数据 503 兜底）。④ F4-4 规则结果页签只读加载 6 张 F3 产物表（102/43/42/12/8/228 行），无下单入口。⑤ F4-5 `tests/test_dataloader.py` 7/7 + `tests/test_api.py` 5/5 通过。整链复验：`run_pipeline.sh` 全步骤 ⑧a~⑧f exit 0；三份单测 6/6 + 7/7 + 5/5 全绿。**本次阻塞项状态核对**：F3-4 维持 `[!]`（R2 事件降级无外部经济日历 feed，不编造事件日数字，待数据源接入）；F1-3 维持 `[!]`（权益回撤百分比待资金余额序列） | — |
 
 ---
 

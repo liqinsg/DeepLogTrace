@@ -2,10 +2,10 @@
 """
 build_rules_drawdown_breaker.py — F3-5 R3 回撤熔断规则对比（纯本地数据，无外部行情）
 
-输入：data/processed/mc/mc_trade_full_report.csv（9,051 行明细）
+输入：data/processed/mc/mc_trade_full_report.csv（MC × 交易对齐明细）
 
 口径（D2 硬性约束）：
-  · 闭合样本 = is_active == False 且 exit_reason ∈ {TP, SL}（7,609 笔），P&L 主列 closed_pl；
+  · 闭合样本 = is_active == False 且 exit_reason ∈ {TP, SL}，P&L 主列 closed_pl；
   · 序列按 close_time 升序，按 (account_group, profile) 分别成序列；
     live_101 与 live_small_001 两组 P&L 不混合、不相加；同一账户组内不同 profile/账户
     也不交错拼接（避免把多账户交易拼成虚假长连败）；
@@ -42,25 +42,32 @@ from pathlib import Path
 
 import pandas as pd
 
+from rules_common import eligibility  # noqa: E402  样本量资格三档（单一来源）
+
 ROOT = Path(__file__).resolve().parents[1]
 DETAIL = ROOT / "data" / "processed" / "mc" / "mc_trade_full_report.csv"
 CNN_DIR = ROOT / "data" / "processed" / "ai_training_cnn"
 OUT_DIR = ROOT / "data" / "processed" / "rules"
 
-EXPECTED_TOTAL_ROWS = 9051
-EXPECTED_CLOSED_N = 7609
-EXPECTED_CLOSED_WINS = 5156
-EXPECTED_CLOSED_PL = 51865.54
+# D2 闭合基准自检：不再硬编码历史行数（不同数据集行数不同），改为从权威明细
+# all_trades.parquet（步骤① analyze_trades.py 产出）现场复算对照。
+
+
+def baseline_from_source() -> dict:
+    """从 all_trades.parquet 复算闭合基准作为自检对照；文件缺失时返回空 dict。"""
+    p = CNN_DIR / "all_trades.parquet"
+    if not p.exists():
+        return {}
+    d = pd.read_parquet(p)
+    c = d[(d["is_active"] == False) & d["exit_reason"].isin(["TP", "SL"])]  # noqa: E712
+    return {
+        "total_rows": int(len(d)),
+        "closed_n": int(len(c)),
+        "closed_wins": int(c["is_profit"].sum()),
+        "closed_pl": round(float(c["closed_pl"].sum()), 2),
+    }
 
 ACCOUNT_GROUPS = ["live_101", "live_small_001"]
-
-
-def eligibility(n: int) -> str:
-    if n >= 1000:
-        return "可结论"
-    if n >= 300:
-        return "有限参考"
-    return "不结论"
 
 
 @dataclass
@@ -288,14 +295,33 @@ def main() -> int:
     closed_n = len(closed)
     closed_wins = int(closed["win"].sum())
     closed_pl_sum = round(float(closed["closed_pl"].sum()), 2)
-    diff_pl = round(closed_pl_sum - EXPECTED_CLOSED_PL, 4)
+    basesrc = baseline_from_source()
+
+    def _ok(a, b) -> str:
+        if a is None or b is None:
+            return "—"
+        return "✅" if abs(float(a) - float(b)) < 1e-6 else "❌"
+
     print("=" * 72)
-    print("F3-5 R3 回撤熔断规则对比 — 自检")
+    print("F3-5 R3 回撤熔断规则对比 — 自检（对照 all_trades.parquet）")
     print("=" * 72)
-    print(f"明细总行数          : {total_rows:,}（基准 {EXPECTED_TOTAL_ROWS:,}）")
-    print(f"闭合样本 n          : {closed_n:,}（基准 {EXPECTED_CLOSED_N:,}）")
-    print(f"闭合胜笔 wins        : {closed_wins:,}（基准 {EXPECTED_CLOSED_WINS:,}）")
-    print(f"闭合 closed_pl 合计  : {closed_pl_sum:,.2f} SGD（基准 {EXPECTED_CLOSED_PL:,.2f}，差值 {diff_pl:+.4f}）")
+    if basesrc:
+        print(f"明细总行数          : {total_rows:,}（对照 {basesrc['total_rows']:,}）{_ok(total_rows, basesrc['total_rows'])}")
+        print(f"闭合样本 n          : {closed_n:,}（对照 {basesrc['closed_n']:,}）{_ok(closed_n, basesrc['closed_n'])}")
+        print(f"闭合胜笔 wins        : {closed_wins:,}（对照 {basesrc['closed_wins']:,}）{_ok(closed_wins, basesrc['closed_wins'])}")
+        print(f"闭合 closed_pl 合计  : {closed_pl_sum:,.2f} SGD（对照 {basesrc['closed_pl']:,.2f}）{_ok(closed_pl_sum, basesrc['closed_pl'])}")
+    else:
+        print("⚠️  未找到 all_trades.parquet，仅打印重算值，跳过对照")
+        print(f"明细总行数          : {total_rows:,}")
+        print(f"闭合样本 n          : {closed_n:,}")
+        print(f"闭合胜笔 wins        : {closed_wins:,}")
+        print(f"闭合 closed_pl 合计  : {closed_pl_sum:,.2f} SGD")
+
+    if basesrc and (total_rows != basesrc["total_rows"] or closed_n != basesrc["closed_n"]
+                    or closed_wins != basesrc["closed_wins"]
+                    or abs(closed_pl_sum - basesrc["closed_pl"]) >= 1e-6):
+        print("❌ 基准自检不通过：明细与 all_trades.parquet 不一致（中间产物可能过期），终止。")
+        return 1
 
     # ── 只读参考核对（不修改这两个文件）────────────────────────────
     ref_notes: list[str] = []
@@ -420,13 +446,13 @@ def main() -> int:
     print(f"💾 {trig_path}（{len(trig_df)} 条触发记录）")
 
     write_summary(cmp_df, baseline_block, sub_baselines, ref_notes,
-                   closed_n, closed_pl_sum, diff_pl)
+                   closed_n, closed_pl_sum, basesrc)
     print("✅ F3-5 回撤熔断对比完成")
     return 0
 
 
 def write_summary(cmp_df: pd.DataFrame, baseline_block: dict, sub_baselines: list[dict],
-                  ref_notes: list[str], closed_n: int, closed_pl_sum: float, diff_pl: float) -> None:
+                  ref_notes: list[str], closed_n: int, closed_pl_sum: float, base: dict) -> None:
     lines: list[str] = []
     lines += [
         "# F3-5 R3 回撤熔断规则对比（闭合 P&L 序列层面模拟）",
@@ -435,11 +461,24 @@ def write_summary(cmp_df: pd.DataFrame, baseline_block: dict, sub_baselines: lis
         "> 序列按 `close_time` 升序、按 `(account_group, profile)` 分别建立，组间 P&L 不混合、不相加。",
         "> 仓位倍数（0.5 减半 / 0 冻结）只缩放历史 P&L 贡献，**不引入新成交价、不生成订单**。",
         "",
-        "## 0. 数据基准自检",
+        "## 0. 数据基准自检（对照 all_trades.parquet）",
         "",
-        f"- 闭合样本 n：{closed_n:,}（基准 {EXPECTED_CLOSED_N:,}）",
-        f"- 闭合 closed_pl 合计：{closed_pl_sum:,.2f} SGD（基准 {EXPECTED_CLOSED_PL:,.2f}，差值 {diff_pl:+.4f}，浮点尾差）",
-        "",
+    ]
+    if base:
+        lines += [
+            f"- 闭合样本 n：{closed_n:,}（对照 {base['closed_n']:,}）"
+            f"{'✅' if closed_n == base['closed_n'] else '❌'}",
+            f"- 闭合 closed_pl 合计：{closed_pl_sum:,.2f} SGD（对照 {base['closed_pl']:,.2f}）"
+            f"{'✅' if abs(closed_pl_sum - base['closed_pl']) < 1e-6 else '❌'}",
+            "",
+        ]
+    else:
+        lines += [
+            f"- 未找到 all_trades.parquet，跳过对照；闭合 n {closed_n:,}，"
+            f"closed_pl {closed_pl_sum:,.2f} SGD。",
+            "",
+        ]
+    lines += [
         "## 1. 基线统计（无规则，account_group 汇总；明细为各 profile 子序列取最大值/合计）",
         "",
         "| account_group | n | 胜率% | closed_pl | 毛盈利 | 毛亏损 | PF | 最长连亏(子序列最大) | 最大回撤(子序列最大,SGD) | 回撤/毛盈利% | 资格 |",
@@ -488,9 +527,11 @@ def write_summary(cmp_df: pd.DataFrame, baseline_block: dict, sub_baselines: lis
         "",
         "## 3. 结论措辞",
         "",
-        "- `live_101`（n=7,333，可结论档）：触发次数与 ΔP&L 可作为规则**敏感性参考**；",
+        f"- `live_101`（n={baseline_block['live_101']['n']:,}，"
+        f"{eligibility(baseline_block['live_101']['n'])}档）：触发次数与 ΔP&L 可作为规则**敏感性参考**；",
         "  但属历史反事实缩放，不是前向回测，不得解读为实盘预期收益。",
-        "- `live_small_001`（n=276，不结论档）：样本不足，所有变体数字仅作记录，不参与规则选型。",
+        f"- `live_small_001`（n={baseline_block['live_small_001']['n']:,}，"
+        f"{eligibility(baseline_block['live_small_001']['n'])}档）：样本不足，所有变体数字仅作记录，不参与规则选型。",
         "- 胜率不随仓位倍数改变（倍数只缩放金额、不改变盈亏方向）；表中基线/变体胜率相同属预期。",
         "- ΔP&L 方向不定：冻结/减半主要压缩亏损贡献，净额可能高于基线（亏损被削去），",
         "  但毛盈利同步缩水、变体交易笔数不变；该表用于比较回撤（最大回撤列）压缩幅度，",

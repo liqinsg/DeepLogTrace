@@ -10,3 +10,6 @@
 numpy>=1.26.0            # scripts/*.py：import numpy as np（mc_trade_full_analysis / mc_alignment_core / analyze_trades 等）
 pandas>=2.2.0            # scripts/*.py、tests/test_mc_alignment_core.py：import pandas as pd
 pyarrow>=15.0.0          # pandas parquet 引擎：all_trades.parquet 读取、shadow_events.parquet 写入（无直接 import，但缺它读写 parquet 失败）
+oandapyV20==0.7.2        # scripts/build_rules_direction_filter_hf.py（F3-3 R1-L2）：拉取 M30/H1 K 线
+six>=1.17.0              # oandapyV20 0.7.2 的隐藏依赖：其元数据未声明，但 endpoints/apirequest.py 运行时会 import six
+python-dotenv            # config_oanda.py：load_dotenv 读取 .env / run.env

@@ -44,6 +44,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from rules_common import eligibility  # noqa: E402  样本量资格三档（单一来源）
+
 ROOT = Path(__file__).resolve().parents[1]
 TRADES = ROOT / "data" / "processed" / "ai_training_cnn" / "all_trades.parquet"
 MC_DETAIL = ROOT / "data" / "processed" / "mc" / "mc_trade_full_report.csv"
@@ -56,14 +58,6 @@ TIER_THRESHOLDS = {"A": 75.0, "B": 65.0, "C": 55.0}
 TIER_MULT = {"A": 1.5, "B": 1.0, "C": 0.75, "D": 0.5}
 
 ACCOUNT_GROUPS = ["live_101", "live_small_001"]
-
-
-def eligibility(n: int) -> str:
-    if n >= 1000:
-        return "可结论"
-    if n >= 300:
-        return "有限参考"
-    return "不结论"
 
 
 def tier_of(win_rate: float, n: int) -> str:

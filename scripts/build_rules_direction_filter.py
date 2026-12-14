@@ -2,10 +2,10 @@
 """
 build_rules_direction_filter.py — F3-3 R1-L1 日频方向 / 置信过滤规则对比表
 
-输入：data/processed/mc/mc_trade_full_report.csv（9,051 行 × 41 列明细）
+输入：data/processed/mc/mc_trade_full_report.csv（MC × 交易对齐明细，41 列）
 
 口径（D2 硬性约束，2026-12-14 用户确认）：
-  · 闭合样本 = is_active == False 且 exit_reason ∈ {"TP", "SL"}，共 7,609 笔；
+  · 闭合样本 = is_active == False 且 exit_reason ∈ {"TP", "SL"}；
   · P&L 主列 = closed_pl；floating_pl 仅描述性单列，不进入任何规则合计与胜率分母；
   · live_101 与 live_small_001 两组规模不同，规则表按 account_group 分列，禁止跨组相加；
   · 基准行 = 全部闭合样本；规则行 = 启用样本；另给“被规则剔除样本”对照行。
@@ -37,27 +37,31 @@ from pathlib import Path
 
 import pandas as pd
 
+from rules_common import eligibility  # noqa: E402  样本量资格三档（单一来源）
+
 ROOT = Path(__file__).resolve().parents[1]
 DETAIL = ROOT / "data" / "processed" / "mc" / "mc_trade_full_report.csv"
 OUT_DIR = ROOT / "data" / "processed" / "rules"
 
-# ── D2 闭合基准（脚本只读重算并对照，不修改任何既有文件）─────────────
-EXPECTED_TOTAL_ROWS = 9051
-EXPECTED_CLOSED_N = 7609
-EXPECTED_CLOSED_WINS = 5156
-EXPECTED_CLOSED_PL = 51865.54
-EXPECTED_FLOATING_PL = 1912.58  # ACTIVE 浮动，仅描述性对照
-
+# ── D2 闭合基准自检：不再硬编码历史行数（不同数据集行数不同），改为从权威明细
+#    all_trades.parquet（步骤① analyze_trades.py 产出）现场复算对照。──────────
+CNN_DIR = ROOT / "data" / "processed" / "ai_training_cnn"
 ACCOUNT_GROUPS = ["live_101", "live_small_001"]
 
 
-def eligibility(n: int) -> str:
-    """样本量资格三档：≥1000 可结论；300–999 有限参考；<300 不结论。"""
-    if n >= 1000:
-        return "可结论"
-    if n >= 300:
-        return "有限参考"
-    return "不结论"
+def baseline_from_source() -> dict:
+    """从 all_trades.parquet 复算闭合基准作为自检对照；文件缺失时返回空 dict。"""
+    p = CNN_DIR / "all_trades.parquet"
+    if not p.exists():
+        return {}
+    d = pd.read_parquet(p)
+    c = d[(d["is_active"] == False) & d["exit_reason"].isin(["TP", "SL"])]  # noqa: E712
+    return {
+        "total_rows": int(len(d)),
+        "closed_n": int(len(c)),
+        "closed_wins": int(c["is_profit"].sum()),
+        "closed_pl": round(float(c["closed_pl"].sum()), 2),
+    }
 
 
 def metrics(sub: pd.DataFrame) -> dict:
@@ -184,16 +188,34 @@ def main() -> int:
     closed_wins = int(closed["win"].sum())
     closed_pl_sum = round(float(closed["closed_pl"].sum()), 2)
     floating_sum = round(float(active["floating_pl"].sum()), 4)
-    diff_pl = round(closed_pl_sum - EXPECTED_CLOSED_PL, 4)
+    base = baseline_from_source()
+
+    def _ok(a, b) -> str:
+        if a is None or b is None:
+            return "—"
+        return "✅" if abs(float(a) - float(b)) < 1e-6 else "❌"
 
     print("=" * 72)
-    print("F3-3 R1-L1 方向/置信过滤规则对比 — 自检")
+    print("F3-3 R1-L1 方向/置信过滤规则对比 — 自检（对照 all_trades.parquet）")
     print("=" * 72)
-    print(f"明细总行数            : {total_rows:,}（基准 {EXPECTED_TOTAL_ROWS:,}）")
-    print(f"闭合样本 n            : {closed_n:,}（基准 {EXPECTED_CLOSED_N:,}）")
-    print(f"闭合胜笔 wins         : {closed_wins:,}（基准 {EXPECTED_CLOSED_WINS:,}）")
-    print(f"闭合 closed_pl 合计   : {closed_pl_sum:,.2f} SGD（基准 {EXPECTED_CLOSED_PL:,.2f}，差值 {diff_pl:+.4f}）")
-    print(f"ACTIVE 浮动 floating  : {floating_sum:,.4f} SGD（描述性单列，不进规则合计；基准 {EXPECTED_FLOATING_PL:,.2f}）")
+    if base:
+        print(f"明细总行数            : {total_rows:,}（对照 {base['total_rows']:,}）{_ok(total_rows, base['total_rows'])}")
+        print(f"闭合样本 n            : {closed_n:,}（对照 {base['closed_n']:,}）{_ok(closed_n, base['closed_n'])}")
+        print(f"闭合胜笔 wins         : {closed_wins:,}（对照 {base['closed_wins']:,}）{_ok(closed_wins, base['closed_wins'])}")
+        print(f"闭合 closed_pl 合计   : {closed_pl_sum:,.2f} SGD（对照 {base['closed_pl']:,.2f}）{_ok(closed_pl_sum, base['closed_pl'])}")
+    else:
+        print("⚠️  未找到 all_trades.parquet，仅打印重算值，跳过对照")
+        print(f"明细总行数            : {total_rows:,}")
+        print(f"闭合样本 n            : {closed_n:,}")
+        print(f"闭合胜笔 wins         : {closed_wins:,}")
+        print(f"闭合 closed_pl 合计   : {closed_pl_sum:,.2f} SGD")
+    print(f"ACTIVE 浮动 floating  : {floating_sum:,.4f} SGD（描述性单列，不进规则合计）")
+
+    if base and (total_rows != base["total_rows"] or closed_n != base["closed_n"]
+                 or closed_wins != base["closed_wins"]
+                 or abs(closed_pl_sum - base["closed_pl"]) >= 1e-6):
+        print("❌ 基准自检不通过：明细与 all_trades.parquet 不一致（中间产物可能过期），终止。")
+        return 1
 
     rows: list[dict] = []
     rules = build_rules(closed)
@@ -221,7 +243,7 @@ def main() -> int:
     print(f"💾 {csv_path}（{len(out)} 行）")
 
     write_summary(out, closed, total_rows, closed_n, closed_wins, closed_pl_sum,
-                  diff_pl, floating_sum)
+                  floating_sum, base)
     print("✅ F3-3 规则对比表完成")
     return 0
 
@@ -237,7 +259,8 @@ def _tbl(df: pd.DataFrame, role: str, family: str | None = None, account_group: 
 
 
 def write_summary(out: pd.DataFrame, closed: pd.DataFrame, total_rows: int, closed_n: int,
-                  closed_wins: int, closed_pl_sum: float, diff_pl: float, floating_sum: float) -> None:
+                  closed_wins: int, closed_pl_sum: float, floating_sum: float,
+                  base: dict) -> None:
     lines: list[str] = []
     lines += [
         "# F3-3 R1-L1 日频方向 / 置信过滤规则对比（结论摘要）",
@@ -246,18 +269,30 @@ def write_summary(out: pd.DataFrame, closed: pd.DataFrame, total_rows: int, clos
         "> `floating_pl`（ACTIVE 浮动）仅描述性单列，不进任何合计与胜率分母；",
         "> `live_101` 与 `live_small_001` 分组分列，**两组 P&L 禁止跨组相加**。",
         "",
-        "## 0. 数据基准自检",
+        "## 0. 数据基准自检（对照 all_trades.parquet）",
         "",
-        f"| 指标 | 脚本重算 | 基准（D2） | 差值 |",
-        "| --- | ---: | ---: | ---: |",
-        f"| 明细总行数 | {total_rows:,} | {EXPECTED_TOTAL_ROWS:,} | {total_rows - EXPECTED_TOTAL_ROWS:,} |",
-        f"| 闭合样本 n | {closed_n:,} | {EXPECTED_CLOSED_N:,} | {closed_n - EXPECTED_CLOSED_N:,} |",
-        f"| 闭合胜笔 | {closed_wins:,} | {EXPECTED_CLOSED_WINS:,} | {closed_wins - EXPECTED_CLOSED_WINS:,} |",
-        f"| 闭合 closed_pl 合计 (SGD) | {closed_pl_sum:,.2f} | {EXPECTED_CLOSED_PL:,.2f} | {diff_pl:+.4f} |",
-        f"| ACTIVE 浮动 floating_pl (SGD，单列) | {floating_sum:,.4f} | ≈{EXPECTED_FLOATING_PL:,.2f} | — |",
-        "",
-        "差值为浮点尾差；规则表全部以本脚本重算值为准。",
-        "",
+    ]
+    if base:
+        lines += [
+            "| 指标 | 脚本重算 | all_trades.parquet | 一致 |",
+            "| --- | ---: | ---: | :---: |",
+            f"| 明细总行数 | {total_rows:,} | {base['total_rows']:,} | {'✅' if total_rows == base['total_rows'] else '❌'} |",
+            f"| 闭合样本 n | {closed_n:,} | {base['closed_n']:,} | {'✅' if closed_n == base['closed_n'] else '❌'} |",
+            f"| 闭合胜笔 | {closed_wins:,} | {base['closed_wins']:,} | {'✅' if closed_wins == base['closed_wins'] else '❌'} |",
+            f"| 闭合 closed_pl 合计 (SGD) | {closed_pl_sum:,.2f} | {base['closed_pl']:,.2f} | "
+            f"{'✅' if abs(closed_pl_sum - base['closed_pl']) < 1e-6 else '❌'} |",
+            f"| ACTIVE 浮动 floating_pl (SGD，单列) | {floating_sum:,.4f} | — | — |",
+            "",
+            "对照口径与规则表一致；规则表全部以本脚本重算值为准。",
+            "",
+        ]
+    else:
+        lines += [
+            f"- 未找到 all_trades.parquet，跳过对照；明细总行数 {total_rows:,}，闭合 n {closed_n:,}，"
+            f"闭合胜笔 {closed_wins:,}，闭合 closed_pl {closed_pl_sum:,.2f} SGD。",
+            "",
+        ]
+    lines += [
         "## 样本量资格标注约定",
         "",
         "- **可结论**：n ≥ 1,000，可在本口径下陈述方向性结论；",

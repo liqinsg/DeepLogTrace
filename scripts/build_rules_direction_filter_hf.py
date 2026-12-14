@@ -38,6 +38,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from config.data_paths import AI_DAILY_RESULTS_DIR  # noqa: E402
+from rules_common import eligibility  # noqa: E402  样本量资格三档（单一来源）
 
 # OANDA 配置（从 ai_training_cnn 拷贝的 config_oanda.py）
 try:
@@ -191,14 +192,6 @@ def baseline_stats(seq: pd.DataFrame) -> dict:
         "gross_profit": round(gp, 2), "gross_loss": round(gl, 2),
         "pf": round(gp / gl, 4) if gl > 0 else (float("inf") if gp > 0 else 0.0),
     }
-
-
-def eligibility(n: int) -> str:
-    if n >= 1000:
-        return "可结论"
-    if n >= 300:
-        return "有限参考"
-    return "不结论"
 
 
 def main() -> int:

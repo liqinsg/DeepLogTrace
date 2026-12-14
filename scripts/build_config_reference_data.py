@@ -9,7 +9,7 @@ build_config_reference_data.py — F3-0 规则数据源现状（配置派生数�
      currency_group, members(normalized 列表), trade_symbols,
      mc_symbol_count, trade_count_hint
    trade_count_hint 由 data/processed/mc/mc_trade_full_report.csv 明细统计各组笔数
-   （全部 9,051 行；闭合口径笔数见规则表 r1_direction_filter.csv，不在此重复口径）。
+   （行数随激活数据源变化，不硬编码；闭合口径笔数见规则表 r1_direction_filter.csv）。
 
 2. config/event_calendar.csv
    当前**无外部事件源**（无 OANDA/forexfactory feed、无 .env 与 token）：

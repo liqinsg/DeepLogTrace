@@ -113,11 +113,34 @@ def main() -> int:
         df_to_md(fib_stats),
         "",
         "## 已知保留意见",
-        "- LOW 档 475 笔、胜率 76.0% 高于 HIGH/MEDIUM：分布集中于少数品种与短 age 区间（中位 3.52h），",
-        "  判定为**有限参考**，不得据此上调 LOW 档权重；需 F3-3 日频相关性与更多样本复核。",
-        "- F618 档仅 21 笔、净 P&L 为负，样本不足，不结论；F5 档 2,787 笔可下结论。",
-        "- 全部统计含 1,442 笔 ACTIVE 浮动 P&L（+1,912.58）；正式口径待 D2-Q4，风控规则回测（F3）仅使用 TP/SL 闭合样本。",
     ]
+    # 保留意见中的数字一律由明细/汇总表现场复算，不硬编码。
+    low_row = band_stats[band_stats["confidence_band"] == "LOW"]
+    if len(low_row):
+        lr = low_row.iloc[0]
+        others = band_stats[band_stats["confidence_band"].isin(["HIGH", "MEDIUM"])]
+        higher = len(others) > 0 and float(lr["win_rate_pct"]) > float(others["win_rate_pct"].max())
+        cmp_txt = "、高于 HIGH/MEDIUM" if higher else ""
+        lines.append(
+            f"- LOW 档 {int(lr['trades']):,} 笔、胜率 {lr['win_rate_pct']:.1f}%{cmp_txt}"
+            f"（资格：{lr['verdict']}）：分布集中于少数品种与较短 age 区间，"
+            "不得仅据此上调 LOW 档权重；需 F3-3 日频相关性与更多样本复核。"
+        )
+    small_fib = fib_stats[fib_stats["verdict"].str.startswith("不结论")]
+    if len(small_fib):
+        lines.append("- Fib 小样本档（不结论）："
+                     + "；".join(f"{r['mc_fib_zone']} {int(r['trades'])} 笔"
+                                  for _, r in small_fib.iterrows()) + "。")
+    ok_fib = fib_stats[fib_stats["verdict"].str.startswith("可下结论")]
+    if len(ok_fib):
+        lines.append("- Fib 可下结论档："
+                     + "；".join(f"{r['mc_fib_zone']} {int(r['trades'])} 笔"
+                                  for _, r in ok_fib.iterrows()) + "。")
+    active = df[df["is_active"] == True]  # noqa: E712
+    lines.append(
+        f"- 全部统计含 {len(active):,} 笔 ACTIVE 浮动 P&L（{float(active['floating_pl'].sum()):+,.2f}）；"
+        "正式口径待 D2-Q4，风控规则回测（F3）仅使用 TP/SL 闭合样本。"
+    )
     (MC_DIR / "AUDIT.md").write_text("\n".join(lines), encoding="utf-8")
 
     print(f"✅ 抽样核验一致率 {n_ok}/{len(sample)} ({agreement:.1f}%)")

@@ -36,6 +36,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from rules_common import eligibility  # noqa: E402  样本量资格三档（单一来源）
+
 ROOT = Path(__file__).resolve().parents[1]
 DETAIL = ROOT / "data" / "processed" / "mc" / "mc_trade_full_report.csv"
 CNN_DIR = ROOT / "data" / "processed" / "ai_training_cnn"
@@ -43,17 +45,23 @@ MC_DIR = ROOT / "data" / "processed" / "mc"
 RULES_DIR = ROOT / "data" / "processed" / "rules"
 WEEKLY_DIR = ROOT / "reports" / "weekly"
 
-EXPECTED_CLOSED_N = 7609
-EXPECTED_CLOSED_PL = 51865.54
-EXPECTED_CLOSED_WINS = 5156
+# 自检基准：不再硬编码历史行数（不同数据集行数不同），改为从权威明细
+# all_trades.parquet（步骤① analyze_trades.py 产出）现场复算对照。
 
 
-def eligibility(n: int) -> str:
-    if n >= 1000:
-        return "可结论"
-    if n >= 300:
-        return "有限参考"
-    return "不结论"
+def baseline_from_source() -> dict:
+    """从 all_trades.parquet 复算闭合基准作为自检对照；文件缺失时返回空 dict。"""
+    p = CNN_DIR / "all_trades.parquet"
+    if not p.exists():
+        return {}
+    d = pd.read_parquet(p)
+    c = d[(d["is_active"] == False) & d["exit_reason"].isin(["TP", "SL"])]  # noqa: E712
+    return {
+        "total_rows": int(len(d)),
+        "closed_n": int(len(c)),
+        "closed_wins": int(c["is_profit"].sum()),
+        "closed_pl": round(float(c["closed_pl"].sum()), 2),
+    }
 
 
 def metrics(sub: pd.DataFrame) -> dict:
@@ -123,15 +131,34 @@ def main() -> int:
     closed_wins = int(closed["win"].sum())
     closed_pl_sum = round(float(closed["closed_pl"].sum()), 2)
     floating_sum = round(float(df.loc[df["is_active"] == True, "floating_pl"].sum()), 4)  # noqa: E712
+    base = baseline_from_source()
+
+    def _ok(a, b) -> str:
+        if a is None or b is None:
+            return "—"
+        return "✅" if abs(float(a) - float(b)) < 1e-6 else "❌"
+
     print("=" * 72)
-    print("F3-2 周报生成器 — 自检")
+    print("F3-2 周报生成器 — 自检（对照 all_trades.parquet）")
     print("=" * 72)
-    print(f"明细总行数          : {total_rows:,}")
-    print(f"闭合样本 n          : {closed_n:,}（基准 {EXPECTED_CLOSED_N:,}）")
-    print(f"闭合胜笔 wins        : {closed_wins:,}（基准 {EXPECTED_CLOSED_WINS:,}）")
-    print(f"闭合 closed_pl 合计  : {closed_pl_sum:,.2f} SGD（基准 {EXPECTED_CLOSED_PL:,.2f}，"
-          f"差值 {round(closed_pl_sum - EXPECTED_CLOSED_PL, 4):+.4f}）")
+    if base:
+        print(f"明细总行数            : {total_rows:,}（对照 {base['total_rows']:,}）{_ok(total_rows, base['total_rows'])}")
+        print(f"闭合样本 n            : {closed_n:,}（对照 {base['closed_n']:,}）{_ok(closed_n, base['closed_n'])}")
+        print(f"闭合胜笔 wins         : {closed_wins:,}（对照 {base['closed_wins']:,}）{_ok(closed_wins, base['closed_wins'])}")
+        print(f"闭合 closed_pl 合计   : {closed_pl_sum:,.2f} SGD（对照 {base['closed_pl']:,.2f}）{_ok(closed_pl_sum, base['closed_pl'])}")
+    else:
+        print("⚠️  未找到 all_trades.parquet，仅打印重算值，跳过对照")
+        print(f"明细总行数            : {total_rows:,}")
+        print(f"闭合样本 n            : {closed_n:,}")
+        print(f"闭合胜笔 wins         : {closed_wins:,}")
+        print(f"闭合 closed_pl 合计   : {closed_pl_sum:,.2f} SGD")
     print(f"ACTIVE 浮动（全期单列）: {floating_sum:,.4f} SGD（无 close_time，不归属交易周）")
+
+    if base and (total_rows != base["total_rows"] or closed_n != base["closed_n"]
+                 or closed_wins != base["closed_wins"]
+                 or abs(closed_pl_sum - base["closed_pl"]) >= 1e-6):
+        print("❌ 基准自检不通过：明细与 all_trades.parquet 不一致（中间产物可能过期），终止。")
+        return 1
 
     if args.week:
         week_label = args.week
@@ -186,7 +213,7 @@ def main() -> int:
     print(f"💾 {app_path}")
 
     write_markdown(week_label, b0, b1, complete, wk, wm, app_df, cf_mask, floating_sum,
-                   closed_n, closed_pl_sum)
+                   closed_n, closed_pl_sum, base)
     print(f"✅ F3-2 周报完成：{WEEKLY_DIR / (week_label + '.md')}")
     return 0
 
@@ -234,7 +261,8 @@ def read_overall_refs() -> list[str]:
 
 def write_markdown(week_label: str, b0: pd.Timestamp, b1: pd.Timestamp, complete: bool,
                     wk: pd.DataFrame, wm: dict, app: pd.DataFrame, cf_mask: pd.Series,
-                    floating_sum: float, total_closed_n: int, total_closed_pl: float) -> None:
+                    floating_sum: float, total_closed_n: int, total_closed_pl: float,
+                    base: dict) -> None:
     lines: list[str] = []
     lines += [
         f"# 周报 {week_label}（闭合口径，TP/SL）",
@@ -266,6 +294,15 @@ def write_markdown(week_label: str, b0: pd.Timestamp, b1: pd.Timestamp, complete
     lines += [
         "",
         f"> 全期对照：闭合样本共 {total_closed_n:,} 笔、closed_pl 合计 {total_closed_pl:,.2f} SGD；",
+    ]
+    if base:
+        lines.append(
+            f"> 基准自检（对照 all_trades.parquet）：闭合 n {total_closed_n:,} vs {base['closed_n']:,} "
+            f"{'✅' if total_closed_n == base['closed_n'] else '❌'}；"
+            f"closed_pl {total_closed_pl:,.2f} vs {base['closed_pl']:,.2f} SGD "
+            f"{'✅' if abs(total_closed_pl - base['closed_pl']) < 1e-6 else '❌'}。"
+        )
+    lines += [
         f"> ACTIVE 浮动全期合计 {floating_sum:,.4f} SGD（无 close_time，不归属本周，仅描述性单列）。",
         "",
         "## 2. 品种贡献（Top 5 / Bot 5，按本周 closed_pl）",
