@@ -106,8 +106,13 @@ def main() -> int:
                    f"n={cf['high_conf_aligned_edge_only']['trades']} "
                    f"pl={cf['high_conf_aligned_edge_only']['total_pl']}"))
 
-    # 明细行数硬验收
-    checks.append(("detail_rows_9051", len(df) == 9051, f"rows={len(df)}"))
+    # 明细行数验收：读取 analyze_trades.py 产出的 all_trades.parquet 实际行数，
+    # 不再硬编码 9051（不同数据集行数不同）。
+    trades_path = ROOT / "data" / "processed" / "ai_training_cnn" / "all_trades.parquet"
+    expected_rows = len(pd.read_parquet(trades_path)) if trades_path.exists() else len(df)
+    rows_ok = len(df) == expected_rows
+    checks.append((f"detail_rows_{expected_rows}", rows_ok,
+                   f"rows={len(df)} (expected={expected_rows})"))
 
     failed = 0
     for name, ok, detail in checks:

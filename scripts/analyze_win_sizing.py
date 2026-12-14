@@ -28,52 +28,18 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-# ── 路径配置（可移植：环境变量 > 邻近目录 > 常见位置） ────────────────────────
+# ── 路径配置（集中在 config/data_paths.py，此处仅导入） ────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE_DIR))
+from config.data_paths import AI_DAILY_RESULTS_DIR, MC_RESULTS_DIR  # noqa: E402
+
 OUT_DIR = BASE_DIR / "data" / "processed" / "win_sizing"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 PROFILES = ["profile1", "profile2", "profile3", "profile4"]
 
-
-def _resolve_dir(env_var: str, candidates, validator=None) -> Path | None:
-    """解析数据源目录：优先环境变量，其次按候选列表逐个校验。"""
-    ordered = []
-    if os.environ.get(env_var):
-        ordered.append(Path(os.environ[env_var]).expanduser())
-    ordered += [Path(c).expanduser() for c in candidates]
-    for p in ordered:
-        if p.is_dir() and (validator is None or validator(p)):
-            return p
-    for p in ordered:  # 兜底：存在但不完整也返回，便于报错定位
-        if p.is_dir():
-            return p
-    return None
-
-
-def _has_trades(p: Path) -> bool:
-    return any((p / f"daily_results_{x}").is_dir() for x in PROFILES)
-
-
-def _has_mc(p: Path) -> bool:
-    return any(p.glob("mc_D_*.json"))
-
-
-# ai_training_cnn 数据目录：环境变量 AI_TRAINING_CNN_DIR 可覆盖
-AI_DIR = _resolve_dir("AI_TRAINING_CNN_DIR", [
-    BASE_DIR.parent / "ai_training_cnn",       # 与本项目并列
-    BASE_DIR / "ai_training_cnn",
-    Path.home() / "projects" / "ai_training_cnn",
-    "/home/ubuntu/projects/ai_training_cnn",
-], validator=_has_trades)
-
-# MC 快照归档：环境变量 MC_ARCHIVE_DIR 可覆盖
-MC_ARCHIVE = _resolve_dir("MC_ARCHIVE_DIR", [
-    BASE_DIR.parent / "fx_monte_carlo" / "mc_results",
-    Path.home() / "projects" / "fx_monte_carlo" / "mc_results",
-    BASE_DIR.parent / "mc_results",
-    "/home/ubuntu/projects/fx_monte_carlo/mc_results",
-], validator=_has_mc)
+AI_DIR = AI_DAILY_RESULTS_DIR
+MC_ARCHIVE = MC_RESULTS_DIR
 
 
 # ══════════════════════════════════════════════════════════════════════════

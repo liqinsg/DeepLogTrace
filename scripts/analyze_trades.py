@@ -1,12 +1,17 @@
 import pandas as pd
 import numpy as np
+import sys
 from pathlib import Path
 from datetime import datetime
+
+# 从集中配置导入数据源路径
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from config.data_paths import AI_DAILY_RESULTS_DIR  # noqa: E402
 
 # ==========================================
 # 配置
 # ==========================================
-DATA_DIR = Path("data/raw/ai_training_cnn/daily_results")
+DATA_DIR = AI_DAILY_RESULTS_DIR
 OUTPUT_DIR = Path("data/processed/ai_training_cnn")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 

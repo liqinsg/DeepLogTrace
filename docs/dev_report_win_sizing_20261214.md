@@ -17,9 +17,12 @@
 |---|---|
 | 分析引擎（读台账+MC+shadow→CSV/JSON） | [analyze_win_sizing.py](file:///home/ubuntu/projects/DeepLogTrace/scripts/analyze_win_sizing.py) |
 | 面板生成器（零依赖单文件 HTML） | [build_dashboard.py](file:///home/ubuntu/projects/DeepLogTrace/scripts/build_dashboard.py) |
-| **可视化面板（HTML，双击即看）** | [win_sizing_dashboard.html](file:///home/ubuntu/projects/DeepLogTrace/reports/win_sizing_dashboard.html) |
-| Streamlit 面板（接入现有 UI） | [dashboard.py](file:///home/ubuntu/projects/DeepLogTrace/app/dashboard.py) |
+| **交互分析面板（HTML，双击即看）** | [win_sizing_dashboard.html](file:///home/ubuntu/projects/DeepLogTrace/reports/win_sizing_dashboard.html) |
+| Streamlit 交互面板（接入现有 UI） | [dashboard.py](file:///home/ubuntu/projects/DeepLogTrace/app/dashboard.py) |
 | 分析产物（CSV/JSON） | `data/processed/win_sizing/` |
+
+> 两个面板都支持**交互筛选**：勾选币种/星期/时段/波动率等即时重算赢面/PF/期望，
+> 并可拖「赢面梯度仓位乘数」实时反事实重算净值。HTML 版零依赖、离线可用。
 
 复现（三步）：
 
@@ -178,4 +181,68 @@ FCV2 当前 Val Acc 72.9% / ROC-AUC 0.6095。将“是否达 TP”作为打分/�
 - 赢面分母：仅 `TP`/`SL`（`ACTIVE` 单列）。
 - MC 对齐：同品种 `gen_utc ≤ open_time` 的最近一条 Daily 快照。
 - 明细：`data/processed/win_sizing/trades_enriched.csv`（含 MC 字段与派生列）。
+
+---
+
+## 7. F3 规则层（2026-12-14 追加）
+
+在原赢面分析基础上，新增规则层脚本并接入一键管线，把"分析"推进到"可执行调参建议"。
+
+### 7.1 管线修复
+
+| 问题 | 修复 |
+|---|---|
+| `run_pipeline.sh` 缺 `analyze_mc_history.py`（步骤③④依赖它产出 `mc_analysis_report.csv`） | 新增步骤 ③.⑤ |
+| `verify_alignment_summaries.py` 硬编码 9051 行 | 改为读取 `all_trades.parquet` 实际行数动态校验 |
+| `parse_shadow_logs.py` 无输入目录时返回 1 导致管线终止 | 改为 WARN + exit 0（可选步骤） |
+| `run_pipeline.sh` 写死 `venv/bin/python` | 无 venv 时回退 `python3` |
+
+### 7.2 仓位管理规则（F3-6，新增）
+
+脚本：[build_rules_sizing.py](file:///home/ubuntu/projects/DeepLogTrace/scripts/build_rules_sizing.py)
+产物：`data/processed/rules/sizing_rules.csv` + `sizing_summary.md` + `pair_tiers.csv`
+
+**币种赢面档位（数据驱动，PRIOR）**：
+
+| 档位 | 阈值 | 代表品种 | 仓位乘数 |
+|---|---|---|---|
+| A | 赢面 ≥ 75% | AUD_USD(84.6%), EUR_USD(81.8%), GBP_USD(75.0%) | 1.5× |
+| B | 65%–75% | AUD_JPY(69.5%) | 1.0× |
+| C | 55%–65% | USD_CHF(64.7%), EUR_JPY(64.2%), GBP_JPY(63.2%) | 0.75× |
+| D | < 55% | USD_JPY(48.5%), EUR_CHF(33.3%), GBP_CHF(40%) 等 | 0.5× |
+
+**规则变体对比（live_101，闭合 n=645）**：
+
+| 规则 | 变体 | ΔP&L (SGD) | PF | 最大回撤 |
+|---|---|---:|---:|---:|
+| 基线 | 无规则 | 0.00 | 1.68 | 552.37 |
+| S1 | 赢面梯度仓位 | **+1,505.50** | 2.02 | 628.01 |
+| S2 | 币种组连亏3笔冻结 | +1,170.45 | 2.17 | **314.24** |
+| **S3** | **赢面梯度 + 币种组冻结（组合）** | **+2,403.39** | **2.56** | **425.14** |
+
+> **S3 组合规则最优**：净盈亏 +51.7%（4649→7052 SGD），PF 1.68→2.56，最大回撤 −23%。
+> 所有数字为**反事实模拟**（只缩放历史 P&L，不引入新成交价），实盘需通过统一执行网关验证。
+
+### 7.3 R1 / R3 规则层（Dola 已有，已验证）
+
+- **R1 方向/置信过滤**（[r1_direction_filter.csv](file:///home/ubuntu/projects/DeepLogTrace/data/processed/rules/r1_direction_filter.csv)）：MC 方向对赢面区分度弱（同向 67.9% vs 逆向 66.1%），HIGH 置信档 PF 反而低于 MEDIUM。**结论：MC 方向过滤抬赢面效果有限**。
+- **R3 回撤熔断**（[r3_drawdown_breaker.csv](file:///home/ubuntu/projects/DeepLogTrace/data/processed/rules/r3_drawdown_breaker.csv)）：R3-c 币种组冻结最优（ΔP&L +1170，PF 2.17，回撤 314）。
+
+### 7.4 一键管线验证
+
+```bash
+bash scripts/run_pipeline.sh   # exit 0，10 步全绿
+python3 tests/test_mc_alignment_core.py   # 6/6 passed
+python3 scripts/build_dashboard.py        # 面板含规则层对比
+```
+
+面板新增 **③.5 规则层对比** 章节，展示 S1/S2/S3 + R3 规则表 + 币种档位表。
+
+### 7.5 调参建议（更新）
+
+1. **优先落地 S3 组合规则**（赢面梯度仓位 + 币种组冻结），反事实净盈亏 +51.7%、PF +52%。
+2. D 档币种（USD_JPY、EUR_CHF、GBP_CHF 等赢面<55%）建议**直接跳过**而非 0.5×，进一步压缩亏损。
+3. 赢面档位阈值（75/65/55）和乘数（1.5/1.0/0.75/0.5）为 PRIOR，可在面板交互区调参验证。
+4. MC 方向过滤（R1）单独效果弱，不建议作为主入场过滤；可作为辅助信号参与打分。
+5. 实盘落地前用 shadow 回放验证 S3 可成交性。
 

@@ -38,6 +38,7 @@ parse_shadow_logs.py — F1-4 / F1-9 shadow 遥测日志全量解析 + 对账摘
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -48,7 +49,9 @@ import pandas as pd
 # ── 路径定位 ──────────────────────────────────────────────────────────
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = Path(__file__).resolve().parent
-INPUT_DIR = ROOT / "data" / "raw" / "gemini_ai" / "logs"
+sys.path.insert(0, str(ROOT))  # 允许 import config.data_paths
+# 从集中配置导入 shadow 日志路径
+from config.data_paths import SHADOW_LOG_DIR as INPUT_DIR  # noqa: E402
 OUT_DIR = ROOT / "data" / "processed" / "shadow"
 
 # ── 复用既有解析器的正则/函数（避免复制口径逻辑）──────────────────────
@@ -447,8 +450,8 @@ def parse_text_log_file(path: Path, rel_name: str) -> tuple[list[dict], dict]:
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if not INPUT_DIR.exists():
-        print(f"❌ 输入目录不存在: {INPUT_DIR}")
-        return 1
+        print(f"⚠️  输入目录不存在: {INPUT_DIR}（可选步骤，跳过）")
+        return 0
 
     all_records: list[dict] = []
     reconciliation: list[dict] = []

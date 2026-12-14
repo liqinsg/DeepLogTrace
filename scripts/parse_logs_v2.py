@@ -1,3 +1,4 @@
+import sys
 import re
 import json
 from pathlib import Path
@@ -5,7 +6,11 @@ from datetime import datetime
 import pandas as pd
 import numpy as np
 
-LOG_DIR = Path("data/raw/ai_training_cnn/logs")
+# 从集中配置导入数据源路径
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from config.data_paths import AI_LOGS_DIR  # noqa: E402
+
+LOG_DIR = AI_LOGS_DIR
 OUTPUT_DIR = Path("data/processed/ai_training_cnn")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 

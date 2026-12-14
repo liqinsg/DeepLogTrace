@@ -38,17 +38,78 @@ if summary is None:
     st.warning("未找到分析产物。请先运行：`python scripts/analyze_win_sizing.py`")
     st.stop()
 
+resolved = trades[trades["resolved"]].copy()
+
+# ── 侧边栏：交互筛选 ────────────────────────────────────────────────────────
+st.sidebar.header("筛选")
+
+
+def _multi(label, col):
+    opts = sorted(resolved[col].dropna().unique().tolist())
+    return st.sidebar.multiselect(label, opts, default=opts)
+
+
+f_pair = _multi("币种", "instrument")
+f_dow = _multi("星期", "dow")
+f_sess = _multi("时段", "session")
+f_vol = _multi("MC 波动率", "mc_vol_bucket")
+f_prof = _multi("Profile", "profile")
+f_acct = _multi("账户", "acct_type")
+
+f = resolved[
+    resolved["instrument"].isin(f_pair)
+    & resolved["dow"].isin(f_dow)
+    & resolved["session"].isin(f_sess)
+    & resolved["mc_vol_bucket"].astype(str).isin([str(x) for x in f_vol])
+    & resolved["profile"].isin(f_prof)
+    & resolved["acct_type"].isin(f_acct)
+]
+
+st.markdown("### ⚡ 交互结果（随左侧筛选实时重算）")
+n = len(f)
+tp = int(f["is_tp"].sum())
+wr = tp / n * 100 if n else 0.0
+pl = float(f["realized_pl"].sum())
+wins = f.loc[f["realized_pl"] > 0, "realized_pl"].sum()
+losses = f.loc[f["realized_pl"] < 0, "realized_pl"].sum()
+pf = float(wins / abs(losses)) if losses else float("inf")
+exp_t = float(f["realized_pl"].mean()) if n else 0.0
+
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("筛选后赢面", f"{wr:.1f}%")
+c2.metric("筛选后笔数", n)
+c3.metric("期望/笔", f"{exp_t:+.2f}")
+c4.metric("盈亏比 PF", f"{pf:.2f}" if pf != float("inf") else "∞")
+c5.metric("基准净盈亏", f"{pl:,.0f}")
+
+# ── 赢面梯度仓位：反事实 ────────────────────────────────────────────────────
+tiers = summary["cuts"].get("by_pair", [])
+pair_wr = {r["instrument"]: r["win_rate_pct"] for r in tiers}
+
+
+def tier_of(pair):
+    w = pair_wr.get(pair, 60)
+    return "A" if w >= 75 else "B" if w >= 65 else "C" if w >= 55 else "D"
+
+
+st.markdown("#### 赢面梯度仓位乘数（反事实重算）")
+m1, m2, m3, m4 = st.columns(4)
+mA = m1.number_input("A 档 (赢面≥75%)", 0.0, 5.0, 1.5, 0.1)
+mB = m2.number_input("B 档 (65-75%)", 0.0, 5.0, 1.0, 0.1)
+mC = m3.number_input("C 档 (55-65%)", 0.0, 5.0, 0.75, 0.1)
+mD = m4.number_input("D 档 (<55%)", 0.0, 5.0, 0.5, 0.1)
+MULT = {"A": mA, "B": mB, "C": mC, "D": mD}
+spl = float((f["realized_pl"] * f["instrument"].map(lambda p: MULT[tier_of(p)])).sum())
+st.metric("梯度仓位净盈亏", f"{spl:,.0f}", delta=f"{spl - pl:,.0f}")
+st.caption("说明：按各币种赢面档位乘数线性缩放每笔盈亏（近似，未含费用）。")
+
+st.divider()
 ov = summary["overall"]
 exp = summary["expectancy"]["all"]
 gap = summary["sizing_gap"]
-
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("赢面 TP/(TP+SL)", f"{ov['win_rate_pct']}%")
-c2.metric("净盈亏", f"{ov['pl_total']:,.0f}")
-c3.metric("期望/笔", f"{exp['expectancy_per_trade']:+.2f}")
-c4.metric("盈亏比 PF", f"{exp['profit_factor']:.2f}")
-c5.metric("平均盈/亏", f"{exp['avg_win']:.1f}/{exp['avg_loss']:.1f}", delta="小赚大亏", delta_color="inverse")
-st.divider()
+st.caption(f"全样本：赢面 {ov['win_rate_pct']}% ｜ 净盈亏 {ov['pl_total']:,.0f} ｜ "
+           f"期望/笔 {exp['expectancy_per_trade']:+.2f} ｜ PF {exp['profit_factor']:.2f} ｜ "
+           f"平均盈/亏 {exp['avg_win']:.1f}/{exp['avg_loss']:.1f}")
 
 st.subheader("① 仓位管理诊断")
 a, b = st.columns(2)

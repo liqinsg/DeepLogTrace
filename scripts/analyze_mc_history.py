@@ -7,13 +7,18 @@ Outputs: summary report + per-pair stats + signal effectiveness
 import json
 import glob
 import os
+import sys
 from datetime import datetime
 from collections import defaultdict
 import pandas as pd
 
+# 从集中配置导入数据源路径
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config.data_paths import MC_RESULTS_DIR  # noqa: E402
+
 # ─── CONFIG ───────────────────────────────────────────────────────
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MC_DIR = "mc_results"
+MC_DIR = str(MC_RESULTS_DIR)
 FILE_PATTERN = os.path.join(MC_DIR, "mc_D_all_pairs_*.json")
 # F1-7 归位：输出统一到 data/processed/mc/（原仓库根散落 CSV）
 OUT_DIR = os.path.join(ROOT, "data", "processed", "mc")

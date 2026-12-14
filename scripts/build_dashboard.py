@@ -2,7 +2,12 @@
 """
 DeepLogTrace — 赢面/仓位 可视化面板生成器
 =========================================
-读取 data/processed/win_sizing/ 的产物，渲染单文件 HTML 面板（无外部依赖、可离线打开）。
+读取 data/processed/win_sizing/ 的产物，渲染**单文件、可离线交互**的 HTML 面板。
+- 静态诊断区：KPI / 仓位诊断 / 赢面切面 / 纪律回测 / 几何 / 建议
+- ⚡ 交互筛选台：勾选币种/星期/时段/波动率等，实时重算 赢面 / PF / 期望，
+  并可用「赢面梯度仓位乘数」实时反事实重算净值。
+
+无外部依赖（无 CDN / 无框架），Mac 上双击即可打开。
 输出: reports/win_sizing_dashboard.html
 """
 
@@ -10,6 +15,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+import pandas as pd
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 IN_DIR = BASE_DIR / "data" / "processed" / "win_sizing"
@@ -22,13 +29,37 @@ def load():
             f"❌ 未找到分析产物: {IN_DIR / 'summary.json'}\n"
             "   请先运行:  python scripts/analyze_win_sizing.py\n"
             "   再运行:    python scripts/build_dashboard.py")
-    s = json.loads((IN_DIR / "summary.json").read_text())
-    full = (IN_DIR / "trades_enriched.csv").read_text(encoding="utf-8")
-    return s, full
+    s = json.loads((IN_DIR / "summary.json").read_text(encoding="utf-8"))
+    trades = pd.read_csv(IN_DIR / "trades_enriched.csv")
+    return s, trades
+
+
+def _j(obj) -> str:
+    """安全嵌入 <script> 的 JSON。"""
+    return json.dumps(obj, ensure_ascii=False, default=str).replace("</", "<\\/")
+
+
+def pair_tiers(trades: pd.DataFrame) -> dict:
+    """按赢面（TP 命中率）给币种分 A/B/C/D 档（数据驱动，PRIOR）。"""
+    res = trades[trades["resolved"]]
+    wr = res.groupby("instrument").agg(n=("is_tp", "size"), tp=("is_tp", "sum"))
+    wr["wr"] = wr["tp"] / wr["n"] * 100
+    tiers = {}
+    for pair, r in wr.iterrows():
+        if r["n"] < 5:
+            tiers[pair] = "C"
+        elif r["wr"] >= 75:
+            tiers[pair] = "A"
+        elif r["wr"] >= 65:
+            tiers[pair] = "B"
+        elif r["wr"] >= 55:
+            tiers[pair] = "C"
+        else:
+            tiers[pair] = "D"
+    return tiers
 
 
 def bars(rows, label_key, value_key, n_key, unit="%", maxv=None, warn_below=None):
-    """生成横向条形图 HTML。"""
     if not rows:
         return "<p class='muted'>无数据</p>"
     vals = [float(r[value_key]) for r in rows if r.get(value_key) is not None]
@@ -73,8 +104,26 @@ def kpi(label, value, sub="", tone=""):
             f"<div class='kpi-label'>{label}</div><div class='kpi-sub'>{sub}</div></div>")
 
 
+# ── 交互区数据压缩 ──────────────────────────────────────────────────────────
+def compact(trades: pd.DataFrame, tiers: dict) -> list:
+    recs = []
+    for _, r in trades.iterrows():
+        recs.append({
+            "p": r["instrument"], "d": r["dow"], "s": r["session"],
+            "v": r["mc_vol_bucket"] if pd.notna(r.get("mc_vol_bucket")) else "NA",
+            "pr": r["mc_prob_bucket"] if pd.notna(r.get("mc_prob_bucket")) else "NA",
+            "rg": r["mc_regime"] if pd.notna(r.get("mc_regime")) else "NA",
+            "pf": r["profile"], "at": r["acct_type"],
+            "r": r["exit_reason"], "pl": round(float(r["realized_pl"]), 2),
+            "tp": 1 if r["is_tp"] else 0,
+            "t": tiers.get(r["instrument"], "C"),
+        })
+    return recs
+
+
 def main():
-    s, _ = load()
+    s, trades = load()
+    tiers = pair_tiers(trades)
     ov = s["overall"]
     exp = s["expectancy"]
     gap = s["sizing_gap"]
@@ -83,10 +132,29 @@ def main():
     fbt = s["filter_backtest"]
     geom = s["geometry"]
 
+    data = compact(trades, tiers)
+    # 各筛选项的可选值（保持稳定顺序）
+    def uniq(key):
+        seen, out = set(), []
+        for r in data:
+            if r[key] not in seen:
+                seen.add(r[key]); out.append(r[key])
+        return out
+    facets = {
+        "p": {"label": "币种", "values": uniq("p")},
+        "d": {"label": "星期", "values": ["Monday", "Tuesday", "Wednesday", "Thursday",
+                                          "Friday", "Saturday", "Sunday"]},
+        "s": {"label": "时段", "values": uniq("s")},
+        "v": {"label": "MC波动率", "values": uniq("v")},
+        "pr": {"label": "MC对齐概率", "values": uniq("pr")},
+        "pf": {"label": "Profile", "values": uniq("pf")},
+        "at": {"label": "账户", "values": uniq("at")},
+    }
+
     html = []
     html.append("""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>赢面 × 仓位管理 · 分析面板</title>
+<title>赢面 × 仓位管理 · 交互分析面板</title>
 <style>
 :root{--bg:#0f1420;--card:#1a2233;--card2:#212b40;--fg:#e8edf6;--muted:#8a97b0;
 --accent:#4da3ff;--good:#39d98a;--bad:#ff6b6b;--warn:#ffb454;--line:#2b364d;}
@@ -123,41 +191,75 @@ tbody tr:hover{background:var(--card2)}
 .note.warn{background:#241f12;border-color:#5a4a24}
 .note b{color:var(--warn)}
 .muted{color:var(--muted)}
-.pill{display:inline-block;background:var(--card2);border:1px solid var(--line);border-radius:20px;
-padding:2px 10px;font-size:11px;color:var(--muted);margin-right:6px}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .tab{background:var(--card2);border:1px solid var(--line);color:var(--muted);border-radius:8px;
 padding:6px 12px;cursor:pointer;font-size:12px}
 .tab.active{background:var(--accent);color:#06121f;border-color:var(--accent);font-weight:600}
 .panel{display:none}.panel.active{display:block}
 code{background:#0c111b;padding:1px 6px;border-radius:5px;font-size:12px}
+/* 交互筛选台 */
+.fgroup{margin-bottom:12px}
+.fgt{font-size:12px;color:var(--muted);margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:#0c111b;color:var(--muted);border-radius:16px;
+padding:3px 11px;font-size:12px;cursor:pointer;user-select:none;transition:.12s}
+.chip.on{background:var(--accent);color:#06121f;border-color:var(--accent);font-weight:600}
+.chip:hover{border-color:var(--accent)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.btn{background:var(--card2);border:1px solid var(--line);color:var(--fg);border-radius:8px;
+padding:5px 12px;font-size:12px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.mult{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.mult label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.mult input{width:58px;background:#0c111b;border:1px solid var(--line);color:var(--fg);
+border-radius:6px;padding:4px 6px;font-size:12px}
+.live-kpis .kpi-val{font-size:20px}
+.tierA{color:var(--good)}.tierB{color:#7fd6a0}.tierC{color:var(--warn)}.tierD{color:var(--bad)}
 </style></head><body><div class="wrap">""")
 
-    html.append("<h1>赢面 × 仓位管理 · 分析面板</h1>")
+    html.append("<h1>赢面 × 仓位管理 · 交互分析面板</h1>")
     html.append(f"<div class='sub'>样本窗口 <b>{ov['date_min']} → {ov['date_max']}</b> ｜ "
-                f"项目 <code>ai_training_cnn</code> ｜ 归因只读，不产生重复 ｜ "
+                f"项目 <code>ai_training_cnn</code> ｜ 只读复盘 ｜ "
                 f"生成 {s['generated_at'][:19]}Z</div>")
-
-    # KPI
     html.append("<div class='grid kpis'>")
     html.append(kpi("赢面 TP/(TP+SL)", f"{ov['win_rate_pct']}%",
                     f"TP {ov['n_tp']} / SL {ov['n_sl']} / ACTIVE {ov['n_active']}", "good"))
-    html.append(kpi("净盈亏", f"{ov['pl_total']:,.0f}", "USD（台账口径，未含费用）", "good"))
+    html.append(kpi("净盈亏", f"{ov['pl_total']:,.0f}", "USD（未含费用）", "good"))
     html.append(kpi("期望/笔", f"{exp['all']['expectancy_per_trade']:+.2f}", "已了结单均值"))
-    html.append(kpi("盈亏比 PF", f"{exp['all']['profit_factor']:.2f}", "总盈利 / 总亏损"))
+    html.append(kpi("盈亏比 PF", f"{exp['all']['profit_factor']:.2f}", "总盈利/总亏损"))
     html.append(kpi("平均盈/亏", f"{exp['all']['avg_win']:.1f} / {exp['all']['avg_loss']:.1f}",
                     "赢<亏 → 小赚大亏", "bad"))
     html.append("</div>")
 
-    # 仓位诊断
-    html.append("<h2>① 仓位管理诊断</h2>")
+    # ⚡ 交互筛选台
+    html.append("<h2>⚡ 交互筛选台（勾选即实时重算）</h2>")
+    html.append("<div class='card'>")
+    html.append("<div id='filters'></div>")
+    html.append("<div class='toolbar'>"
+                "<button class='btn' onclick='allOn()'>全选</button>"
+                "<button class='btn' onclick='onlyGood()'>仅高赢面组合</button>"
+                "<button class='btn' onclick='resetAll()'>重置</button>"
+                "<span class='muted' id='fcount'></span></div>")
+    html.append("<hr style='border-color:var(--line);margin:16px 0'>")
+    html.append("<div class='fgt'>赢面梯度仓位（按币种档位乘数）—— 实时反事实重算净值</div>")
+    html.append("<div class='mult'>"
+                "<label><input type='checkbox' id='useMult'> 启用</label>"
+                "<label>A档 <input type='number' step='0.1' id='mA' value='1.5'></label>"
+                "<label>B档 <input type='number' step='0.1' id='mB' value='1.0'></label>"
+                "<label>C档 <input type='number' step='0.1' id='mC' value='0.75'></label>"
+                "<label>D档 <input type='number' step='0.1' id='mD' value='0.5'></label>"
+                "</div>")
+    html.append("<div class='grid kpis live-kpis' id='live' style='margin-top:16px'></div>")
+    html.append("<div id='live-note' style='margin-top:12px'></div>")
+    html.append("</div>")
+
+    # 静态：仓位诊断
+    html.append("<h2>① 仓位管理诊断（全样本）</h2>")
     html.append("<div class='grid two'>")
     html.append("<div class='card'><h3>结果 vs 平均仓位 (units)</h3>")
-    size_rows = [
-        {"k": "TP 命中", "v": gap["units_tp_mean"]},
-        {"k": "SL 止损", "v": gap["units_sl_mean"]},
-    ]
-    html.append(bars(size_rows, "k", "v", "k", unit="", maxv=max(gap["units_tp_mean"], gap["units_sl_mean"]) * 1.25))
+    size_rows = [{"k": "TP 命中", "v": gap["units_tp_mean"]}, {"k": "SL 止损", "v": gap["units_sl_mean"]}]
+    html.append(bars(size_rows, "k", "v", "k", unit="",
+                     maxv=max(gap["units_tp_mean"], gap["units_sl_mean"]) * 1.25))
     html.append("</div>")
     html.append("<div class='card'><h3>仓位一致性信号</h3>")
     html.append(f"<p>E[units|TP] − E[units|SL] = <b>{gap['gap_tp_minus_sl']:.0f}</b> "
@@ -166,111 +268,224 @@ code{background:#0c111b;padding:1px 6px;border-radius:5px;font-size:12px}
     html.append(f"<p>corr(units, 赢面) = <b>{gap['corr_units_winrate']:.3f}</b> ｜ "
                 f"corr(units, SL距离) = <b>{gap['corr_units_sl_dist']:.3f}</b></p>")
     html.append("</div></div>")
-    html.append("<div class='note warn'>"
-                "<b>关键问题：仓位与赢面背离。</b> E[units|TP] 与 E[units|SL] 几乎相同（比值 "
-                f"{gap['ratio_tp_over_sl']:.2f} ≈ 1），且 <b>corr(units, MC对齐概率) = {gap['corr_units_aligned_prob']:.2f}</b> 为"
-                "<b>负相关</b>——即“越有把握的入场，反而下越小的仓”。当前仓位主要由固定手数/风险距离决定，"
-                "并未按“赢面（TP 命中概率）”放大。这正是用户目标“SL 小仓、TP 大仓”未达成的量化证据。"
-                "</div>")
+    html.append("<div class='note warn'><b>关键问题：仓位与赢面背离。</b> "
+                f"E[units|TP] 与 E[units|SL] 几乎相同（比值 {gap['ratio_tp_over_sl']:.2f} ≈ 1），"
+                f"且 <b>corr(units, MC对齐概率) = {gap['corr_units_aligned_prob']:.2f}</b> 为负相关——"
+                "越有把握的入场反而下越小的仓。用上方交互台可验证“赢面梯度仓位”的效果。</div>")
 
-    # 反事实
     if cfs:
-        html.append("<div class='grid two'>")
-        html.append("<div class='card'><h3>反事实：按赢面概率线性加权仓位</h3>")
-        cf_rows = [{"k": "现状", "v": cfs["base_pl"]}, {"k": "赢面加权后", "v": cfs["weighted_pl"]}]
-        html.append(bars(cf_rows, "k", "v", "k", unit="", maxv=max(cfs["base_pl"], cfs["weighted_pl"]) * 1.25))
-        html.append("</div>")
-        html.append("<div class='card'><h3>解读</h3><p>")
-        if cfs["weighted_pl"] < cfs["base_pl"]:
-            html.append("线性按概率加权<b>并未改善</b>净盈亏（"
-                        f"{cfs['base_pl']:.0f} → {cfs['weighted_pl']:.0f}）。"
-                        "因为当前 MC 对齐概率与 TP 命中<b>几乎不相关</b>，"
-                        "单纯放大概率不足以提升赢面；应先做<b>赢面切面筛选</b>，再按筛选后的赢面做仓位梯度。")
-        else:
-            html.append("线性加权有正贡献，可进一步做分段仓位。")
-        html.append("</p></div></div>")
+        html.append("<div class='card'><h3>全样本反事实：按 MC 概率线性加权仓位</h3>")
+        html.append(f"<p>现状净盈亏 <b>{cfs['base_pl']:.0f}</b> → 加权后 <b>{cfs['weighted_pl']:.0f}</b>。"
+                    "线性按概率加权未改善，因为 MC 对齐概率对 TP 命中几乎无区分度；"
+                    "应先用下方赢面切面做筛选，再按筛选后赢面做仓位梯度。</p></div>")
 
-    # 赢面切面 tabs
-    html.append("<h2>② 赢面切面（谁更容易到 TP）</h2>")
+    # 静态：赢面切面
+    html.append("<h2>② 赢面切面（全样本）</h2>")
     tab_defs = [
-        ("by_pair", "币种", "instrument"),
-        ("by_dow", "星期", "dow"),
-        ("by_session", "时段", "session"),
-        ("by_hour_utc", "UTC 小时", "hour_utc"),
-        ("by_mc_vol", "MC 波动率", "mc_vol_bucket"),
-        ("by_mc_prob", "MC 对齐概率", "mc_prob_bucket"),
+        ("by_pair", "币种", "instrument"), ("by_dow", "星期", "dow"),
+        ("by_session", "时段", "session"), ("by_hour_utc", "UTC 小时", "hour_utc"),
+        ("by_mc_vol", "MC 波动率", "mc_vol_bucket"), ("by_mc_prob", "MC 对齐概率", "mc_prob_bucket"),
         ("by_mc_regime", "MC Regime", "mc_regime"),
-        ("by_mc_touch_aligned", "MC 对齐触摸概率", "mc_touch_bucket"),
-        ("by_profile", "Profile", "profile"),
-        ("by_units_bucket", "仓位桶", "units_bucket"),
-        ("by_acct_type", "DEMO/LIVE", "acct_type"),
+        ("by_mc_touch_aligned", "MC 触摸概率", "mc_touch_bucket"),
+        ("by_profile", "Profile", "profile"), ("by_acct_type", "DEMO/LIVE", "acct_type"),
     ]
     html.append("<div class='tabs'>")
     for i, (key, label, _) in enumerate(tab_defs):
-        act = " active" if i == 0 else ""
-        html.append(f"<div class='tab{act}' data-t='{key}'>{label}</div>")
+        html.append(f"<div class='tab{' active' if i == 0 else ''}' data-t='{key}'>{label}</div>")
     html.append("</div>")
     for i, (key, label, lk) in enumerate(tab_defs):
         rows = cuts.get(key, [])
-        act = " active" if i == 0 else ""
-        html.append(f"<div class='panel{act}' id='p-{key}'><div class='card'>")
+        html.append(f"<div class='panel{' active' if i == 0 else ''}' id='p-{key}'><div class='card'>")
         html.append(f"<h3>{label} · 赢面排序（红条=赢面<55%）</h3>")
         html.append(bars(rows, lk, "win_rate_pct", "n", warn_below=55.0, maxv=100.0))
         html.append("</div></div>")
 
-    # 纪律回测
-    html.append("<h2>③ 纪律回测（高赢面子集筛选 · PRIOR 待审批）</h2>")
+    # 静态：纪律回测
+    html.append("<h2>③ 纪律回测（高赢面子集筛选 · PRIOR）</h2>")
     html.append("<div class='card'>")
-    html.append(table(fbt,
-                      ["scenario", "n", "win_rate_pct", "avg_win", "avg_loss",
-                       "profit_factor", "expectancy_per_trade", "total_pl"],
+    html.append(table(fbt, ["scenario", "n", "win_rate_pct", "avg_win", "avg_loss",
+                            "profit_factor", "expectancy_per_trade", "total_pl"],
                       ["场景", "n", "赢面%", "平均盈", "平均亏", "PF", "期望/笔", "净盈亏"]))
-    html.append("<p class='muted' style='margin-top:12px'>S2（剔除周二/周日）在<b>提升赢面到 71.2%</b>的同时"
-                "净盈亏也上升到 5140，是“赢面与净值同向”的最优单条规则。</p>")
-    html.append("</div>")
+    html.append("<p class='muted' style='margin-top:12px'>S2（剔除周二/周日）赢面→71.2% 且净盈亏→5140，"
+                "为“赢面与净值同向”的最优单条规则。</p></div>")
 
-    # 几何
-    html.append("<h2>④ TP/SL 几何</h2>")
-    html.append("<div class='card'>")
-    html.append(table(geom, ["exit_reason", "n", "tp_dist_mean", "sl_dist_mean", "rr_planned_mean", "pips_mean"],
+    # 静态：规则层对比（R3 回撤熔断 + 仓位管理）
+    r3_path = IN_DIR.parent / "rules" / "r3_drawdown_breaker.csv"
+    sizing_path = IN_DIR.parent / "rules" / "sizing_rules.csv"
+    tiers_path = IN_DIR.parent / "rules" / "pair_tiers.csv"
+    if r3_path.exists() and sizing_path.exists():
+        r3 = pd.read_csv(r3_path)
+        sizing = pd.read_csv(sizing_path)
+        html.append("<h2>③.5 规则层对比（反事实模拟 · live_101）</h2>")
+
+        # 仓位管理规则
+        html.append("<div class='card'><h3>仓位管理规则（赢面梯度 + 币种组冻结）</h3>")
+        s101 = sizing[sizing["account_group"] == "live_101"]
+        html.append(table(
+            s101[["rule_id", "variant", "baseline_closed_pl", "variant_closed_pl",
+                  "delta_pl", "baseline_pf", "variant_pf", "baseline_max_dd", "variant_max_dd"]].to_dict("records"),
+            ["rule_id", "variant", "baseline_closed_pl", "variant_closed_pl",
+             "delta_pl", "baseline_pf", "variant_pf", "baseline_max_dd", "variant_max_dd"],
+            ["规则", "变体", "基线P&L", "变体P&L", "ΔP&L", "基线PF", "变体PF", "基线回撤", "变体回撤"]))
+        best = s101.loc[s101["delta_pl"].idxmax()]
+        html.append(f"<p class='muted' style='margin-top:10px'>最优：<b>{best['variant']}</b>，"
+                    f"ΔP&L = <b>{best['delta_pl']:+.0f} SGD</b>，PF {best['baseline_pf']}→{best['variant_pf']}，"
+                    f"回撤 {best['baseline_max_dd']:.0f}→{best['variant_max_dd']:.0f} SGD。</p></div>")
+
+        # R3 回撤熔断
+        html.append("<div class='card' style='margin-top:14px'><h3>R3 回撤熔断规则</h3>")
+        r101 = r3[r3["account_group"] == "live_101"]
+        html.append(table(
+            r101[["rule_id", "variant", "delta_pl", "variant_pf", "variant_max_dd", "triggers", "frozen_trades"]].to_dict("records"),
+            ["rule_id", "variant", "delta_pl", "variant_pf", "variant_max_dd", "triggers", "frozen_trades"],
+            ["规则", "变体", "ΔP&L", "变体PF", "变体回撤", "触发次数", "冻结笔数"]))
+        html.append("</div>")
+
+        # 币种档位
+        if tiers_path.exists():
+            tiers_df = pd.read_csv(tiers_path)
+            html.append("<div class='card' style='margin-top:14px'><h3>币种赢面档位（仓位乘数来源）</h3>")
+            html.append(table(
+                tiers_df.to_dict("records"),
+                ["instrument", "n", "win_rate_pct", "tier", "multiplier"],
+                ["币种", "n", "赢面%", "档位", "乘数"]))
+            html.append("</div>")
+
+        html.append("<div class='note warn'><b>规则层结论：</b>"
+                    "S3 组合规则（赢面梯度 + 币种组冻结）净盈亏提升最大，且同步降回撤；"
+                    "R3-c 币种组冻结单独也有效（主要降回撤）。所有数字为<strong>反事实模拟</strong>"
+                    "（只缩放历史 P&L，不引入新成交价），实盘需通过统一执行网关验证。</div>")
+
+    # 静态：几何
+    html.append("<h2>④ TP/SL 几何</h2><div class='card'>")
+    html.append(table(geom, ["exit_reason", "n", "tp_dist_mean", "sl_dist_mean",
+                             "rr_planned_mean", "pips_mean"],
                       ["出场", "n", "TP距离(avg)", "SL距离(avg)", "计划R:R(avg)", "实际pips均值"]))
-    html.append("<p class='muted' style='margin-top:12px'>实测：TP 单平均 <b>+42 pips</b>，SL 单平均 <b>-55 pips</b>，"
-                "赢单幅度 < 亏单幅度 → 系统属于“高命中、小赚大亏”。赢面 66% 是净值为正的唯一来源。</p>")
-    html.append("</div>")
+    html.append("<p class='muted' style='margin-top:12px'>TP 单平均 +42 pips、SL 单平均 −55 pips → "
+                "高命中、小赚大亏，净值全靠 66% 赢面。</p></div>")
 
     # 建议
-    html.append("<h2>⑤ 调参建议（PRIOR · 需 Owner 审批后执行）</h2>")
-    html.append("<div class='note ok'><b>建议 1｜入场赢面过滤（低风险、可立即验证）</b><br>"
-                "按币种赢面分档：AUD_USD / EUR_USD / GBP_USD / AUD_JPY 为主力腿；"
-                "对 USD_JPY、EUR_CHF、GBP_CHF 等赢面 &lt; 55% 的品种降低频率或抬升入场门槛。</div>")
+    html.append("<h2>⑤ 调参建议（PRIOR · 待审批）</h2>")
+    html.append("<div class='note ok'><b>建议 1｜入场赢面过滤</b><br>"
+                "主力腿 AUD_USD / EUR_USD / GBP_USD / AUD_JPY；对赢面&lt;55% 的品种降频或抬门槛。</div>")
     html.append("<div class='note ok'><b>建议 2｜时段/星期闸门</b><br>"
-                "排除周二、周日（赢面 43.1% / 53.8% 且净值为负）；优先周四/周五与 NY-Late 时段。</div>")
-    html.append("<div class='note ok'><b>建议 3｜波动率闸门（ATR Gate）</b><br>"
-                "MC 年化波动率处于 Q4 高波动段时赢面降到 61.4%；沿用“低波动优先、极低/极高波动过滤”的门控。</div>")
-    html.append("<div class='note warn'><b>建议 4｜赢面梯度仓位（核心改进）</b><br>"
-                "把固定手数改为按“赢面分档”的梯度仓位：赢面越高、仓位越大，"
-                "并设上限与多样性约束，避免同币种同方向堆积。当前 corr=负相关，属结构性背离，需专门改造。</div>")
-    html.append("<div class='note warn'><b>建议 5｜LIVE 腿形同虚设</b><br>"
-                "LIVE 已了结 66 笔，平均 units≈1.65、平均盈/亏≈0.01，净值 ≈0，"
-                "无法验证 demo 的赢面水平；需先修执行口径（手数/账户）再评估。</div>")
+                "排除周二、周日（赢面 43.1% / 53.8% 且净值为负）；优先周四/周五与 NY-Late。</div>")
+    html.append("<div class='note ok'><b>建议 3｜波动率闸门</b><br>"
+                "Q3/Q4 赢面降至约 60%，维持低波动优先的门控。</div>")
+    html.append("<div class='note warn'><b>建议 4｜赢面梯度仓位（核心）</b><br>"
+                "把固定手数改为按赢面档位乘数（可用上方交互台调参验证），设上限与多样性约束。</div>")
+    html.append("<div class='note warn'><b>建议 5｜修复 LIVE 腿</b><br>"
+                "LIVE 已了结 66 笔、units≈1.65、净值≈0，无法验证 demo 赢面。</div>")
 
-    html.append("</div><script>")
+    html.append("</div>")
+
+    # ── 脚本 ────────────────────────────────────────────────────────────
+    html.append("<script>\nconst DATA = /*__DATA__*/[];\nconst FACETS = /*__FACETS__*/{};")
     html.append("""
+const state = {};
+for (const k in FACETS) state[k] = new Set(FACETS[k].values);
+
+function buildFilters(){
+  const root = document.getElementById('filters');
+  root.innerHTML = '';
+  for (const k in FACETS){
+    const f = FACETS[k];
+    const box = document.createElement('div'); box.className='fgroup';
+    const t = document.createElement('div'); t.className='fgt'; t.textContent=f.label;
+    const chips = document.createElement('div'); chips.className='chips';
+    f.values.forEach(v=>{
+      const c=document.createElement('span'); c.className='chip'+(state[k].has(v)?' on':'');
+      c.textContent=v; c.dataset.k=k; c.dataset.v=v;
+      c.onclick=()=>{ if(state[k].has(v)) state[k].delete(v); else state[k].add(v);
+                      c.classList.toggle('on'); render(); };
+      chips.appendChild(c);
+    });
+    box.appendChild(t); box.appendChild(chips); root.appendChild(box);
+  }
+}
+
+function pass(r){
+  for (const k in state){ if(!state[k].has(r[k])) return false; }
+  return true;
+}
+
+function fmt(x,d){ return (Math.round(x*Math.pow(10,d))/Math.pow(10,d)).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
+
+function render(){
+  const rows = DATA.filter(pass);
+  const res = rows.filter(r=> r.r==='TP'||r.r==='SL');
+  const act = rows.filter(r=> r.r==='ACTIVE');
+  const n = res.length;
+  const tp = res.filter(r=>r.tp===1).length;
+  const wr = n? tp/n*100 : 0;
+  let pl=0, wins=0, losses=0;
+  res.forEach(r=>{ pl+=r.pl; if(r.pl>0) wins+=r.pl; else losses+=r.pl; });
+  const exp = n? pl/n : 0;
+  const pf = losses<0? wins/Math.abs(losses) : (wins>0?Infinity:0);
+
+  // 反事实
+  const useM = document.getElementById('useMult').checked;
+  const val = id => parseFloat(document.getElementById(id).value) || 0;
+  const M = {A:val('mA'), B:val('mB'), C:val('mC'), D:val('mD')};
+  let sPl=0; res.forEach(r=>{ sPl += r.pl * (useM? (M[r.t]!==undefined?M[r.t]:1):1); });
+
+  document.getElementById('fcount').textContent =
+     `已选 ${rows.length} 笔（有效 ${n} / ACTIVE ${act.length}）`;
+  const L = document.getElementById('live');
+  const tone = sPl>pl? 'good' : (sPl<pl? 'bad':'');
+  L.innerHTML =
+    card('筛选后赢面', fmt(wr,1)+'%', 'TP '+tp+' / SL '+(n-tp), wr>=66?'good':'bad') +
+    card('筛选后笔数', n, 'ACTIVE '+act.length,'') +
+    card('期望/笔', (exp>=0?'+':'')+fmt(exp,2), '均值','') +
+    card('盈亏比 PF', isFinite(pf)?fmt(pf,2):'∞', '总盈利/总亏损','') +
+    card('基准净盈亏', fmt(pl,0), '实际仓位', pl>=0?'good':'bad') +
+    card('梯度仓位净盈亏', fmt(sPl,0), useM?'按档位乘数':'未启用', tone);
+  document.getElementById('live-note').innerHTML =
+     useM ? "<span class='tierA'>A</span>×"+M.A+" <span class='tierB'>B</span>×"+M.B+
+            " <span class='tierC'>C</span>×"+M.C+" <span class='tierD'>D</span>×"+M.D+
+            " ｜ 变化 <b>"+(sPl-pl>=0?'+':'')+fmt(sPl-pl,0)+"</b>"
+          : "<span class='muted'>勾选“启用”并按赢面档位调乘数，即可实时反事实重算净值。</span>";
+}
+
+function card(l,v,s,tone){
+  return "<div class='kpi "+(tone||"")+"'><div class='kpi-val'>"+v+"</div>"+
+         "<div class='kpi-label'>"+l+"</div><div class='kpi-sub'>"+s+"</div></div>";
+}
+
+function allOn(){ for(const k in state){ state[k]=new Set(FACETS[k].values); } buildFilters(); render(); }
+function resetAll(){ allOn(); document.getElementById('useMult').checked=false; render(); }
+function onlyGood(){
+  // 高赢面组合：强币种 + 非周二/周日 + 低波动
+  state.p = new Set(['AUD_USD','EUR_USD','GBP_USD','AUD_JPY','USD_CHF']);
+  state.d = new Set(['Monday','Wednesday','Thursday','Friday']);
+  state.s = new Set(FACETS.s.values);
+  state.v = new Set(['Q1低波动','Q2']);
+  state.pr = new Set(FACETS.pr.values); state.pf = new Set(FACETS.pf.values);
+  state.at = new Set(['DEMO']);
+  buildFilters(); render();
+}
+
 document.querySelectorAll('.tab').forEach(function(t){
   t.addEventListener('click',function(){
     document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
     document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
     t.classList.add('active');
-    var p=document.getElementById('p-'+t.dataset.t);
-    if(p) p.classList.add('active');
+    var p=document.getElementById('p-'+t.dataset.t); if(p) p.classList.add('active');
   });
 });
+['useMult','mA','mB','mC','mD'].forEach(id=>{
+  const el=document.getElementById(id); el.addEventListener('input',render); el.addEventListener('change',render);
+});
+buildFilters(); render();
 """)
     html.append("</script></body></html>")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("".join(html), encoding="utf-8")
-    print(f"✅ 面板已生成 → {OUT}")
+    content = "".join(html)
+    content = content.replace("/*__DATA__*/[]", _j(data)).replace("/*__FACETS__*/{}", _j(facets))
+    OUT.write_text(content, encoding="utf-8")
+    print(f"✅ 交互面板已生成 → {OUT}")
+    print(f"   品种档位: {tiers}")
 
 
 if __name__ == "__main__":
