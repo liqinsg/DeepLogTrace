@@ -1,5 +1,5 @@
-name,total_trades,wins,losses,win_rate_pct,total_pl,avg_pl,avg_win,avg_loss,profit_factor,win_loss_ratio,max_drawdown,max_win_streak,max_loss_streak,avg_hold_hours
-profile1,1924,1283,641,66.68,11346.7225,5.8975,25.4705,33.2791,1.53,0.77,-640.676,108,0,23.45
-profile2,2378,1584,794,66.61,13593.9269,5.7165,25.0112,32.7755,1.52,0.76,-599.5305,114,0,23.76
-profile3,2430,1613,817,66.38,14377.0308,5.9165,25.4861,32.7197,1.54,0.78,-599.5305,101,0,23.36
-profile4,2319,1553,766,66.97,14460.4307,6.2356,25.4445,32.7086,1.58,0.78,-589.7439,114,0,23.53
+name,total_trades,closed_trades,active_trades,closed_wins,closed_losses,win_rate_closed_pct,total_pl_closed,active_floating_pl,total_pl_incl_floating,avg_win_closed,avg_loss_closed,profit_factor_closed,win_loss_ratio,max_drawdown_closed,max_drawdown_incl_floating,dd_pct_of_gross_profit,max_win_streak,max_loss_streak,avg_hold_hours
+profile1,1924,1603,321,1085,518,67.69,11049.507,297.2155,11346.7225,26.8851,34.9823,1.61,0.77,3565.7252,3732.9862,12.22,100,28,23.45
+profile2,2378,2004,374,1358,646,67.76,13350.9772,242.9497,13593.9269,25.9127,33.8057,1.61,0.77,3535.0138,4349.3934,10.05,109,34,23.76
+profile3,2430,2071,359,1398,673,67.5,13715.3673,661.6635,14377.0308,26.0919,33.8204,1.6,0.77,3920.2508,4476.5172,10.75,117,38,23.36
+profile4,2319,1931,388,1315,616,68.1,13749.6841,710.7466,14460.4307,26.4176,34.0738,1.66,0.78,3369.4172,3898.1418,9.7,106,30,23.53
