@@ -11,6 +11,7 @@
 #   不接受日期参数，本脚本不解析、不过滤日期，传入时仅打印提示并按全量数据运行。
 #
 # 步骤：
+#   ⓪ snapshot_inputs.py            输入快照 + SHA-256 指纹（防数据漂移，可溯源）
 #   ① analyze_trades.py            原始交易日志 → ai_training_cnn 汇总/明细
 #   ② validate_dataset.py           数据集质量校验（FAIL 非零退出；WARN 不阻断）
 #   ③ build_instrument_map.py       品种归一化映射 config/instrument_map.csv
@@ -77,6 +78,7 @@ run_optional() {
 
 echo "########## F3 一键管线启动（ROOT=${ROOT}） ##########"
 
+run_required "⓪ snapshot_inputs.py 输入快照+指纹"           "scripts/snapshot_inputs.py"
 run_required "① analyze_trades.py 原始交易汇总"            "scripts/analyze_trades.py"
 run_required "② validate_dataset.py 数据集质量校验"         "scripts/validate_dataset.py"
 run_required "③ build_instrument_map.py 品种映射表"         "scripts/build_instrument_map.py"

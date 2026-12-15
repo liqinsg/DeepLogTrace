@@ -249,10 +249,14 @@ def reconcile_dataset() -> dict:
     groups = {g["account_group"]: g for g in s["by_account_group"]}
     gsum_n = sum(g["closed_n"] for g in s["by_account_group"])
     gsum_pl = round(sum(g["closed_pl"] for g in s["by_account_group"]), 2)
+    # 各组 closed_pl 已各自四舍五入到 2 位，求和后与总计比较需容忍逐组舍入累积
+    # （每组最多 0.005）。这是展示口径的固有误差，不表示勾稽失败。
+    tol_pl = 0.01 * max(len(s["by_account_group"]), 1) + 1e-9
     checks.append(("分组闭合笔数合计 == 闭合总数", gsum_n == s["closed_n"],
                    f"{gsum_n} vs {s['closed_n']}"))
     checks.append(("分组 closed_pl 合计 == 闭合 closed_pl",
-                   abs(gsum_pl - s["closed_pl"]) < 0.01, f"{gsum_pl} vs {s['closed_pl']}"))
+                   abs(gsum_pl - s["closed_pl"]) <= tol_pl,
+                   f"{gsum_pl} vs {s['closed_pl']}（容差 {tol_pl:.3f}）"))
 
     for g in ACCOUNT_GROUPS:
         eq = equity_curve(g)

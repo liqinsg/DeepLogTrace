@@ -22,6 +22,8 @@
 | 周报产物 | `reports/weekly/2026-W49.md` + `2026-W49_appendix.csv` | `scripts/build_weekly_report.py`（F3-2） |
 | Profile 对比产物 | `data/processed/profiles/profile_summary.csv`、`profile_curves.csv`、`profile_topn.csv`、`comparison_summary.md` | `scripts/build_profile_comparison.py`（#3；双层 profile × 账户组，禁止跨组相加） |
 | 稳定性/漂移产物 | `data/processed/drift/rolling_metrics.csv`、`window_distribution.csv`、`drift_flags.csv`、`drift_summary.md` | `scripts/build_drift_monitor.py`（#4；描述性，样本量门槛联动，不作稳定/漂移结论） |
+| 对齐审计笔记 | `data/processed/mc/AUDIT.md`、`audit_sample.csv`、`audit_sl_nonloss.csv` | `scripts/audit_alignment.py`（F2-6；分层表改用 D2 闭合口径，ACTIVE 浮动单列；附 SL 出场但 P&L≥0 异常抽样与缺价记录标注） |
+| 输入快照与指纹 | `data/raw/snapshots/<UTC>/manifest.json`、`data/raw/snapshots/latest.json`（各文件 SHA-256 + `aggregate_hash`） | `scripts/snapshot_inputs.py`（管线 ⓪ 步；外部源实时追加时用于复现与判定同源/异源） |
 | 事件日历占位 | `config/event_calendar.csv`（schema + `placeholder_no_source` 示例行，非真实事件）+ `event_calendar.README.md` | F3-0；待外部经济日历 feed 接入 |
 
 ---
