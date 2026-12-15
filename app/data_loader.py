@@ -21,6 +21,8 @@ CNN_DIR = PROCESSED / "ai_training_cnn"
 MC_DIR = PROCESSED / "mc"
 RULES_DIR = PROCESSED / "rules"
 WIN_SIZING_DIR = PROCESSED / "win_sizing"
+PROFILES_DIR = PROCESSED / "profiles"
+DRIFT_DIR = PROCESSED / "drift"
 
 # D2：闭合样本口径 = is_active == False 且 exit_reason ∈ {TP, SL}
 CLOSED_EXITS = ("TP", "SL")
@@ -114,6 +116,45 @@ def load_rule_table(name: str) -> pd.DataFrame:
     return _read(RULES_DIR / fn)
 
 
+# ── Profile 对比产物（⑧g）────────────────────────────────────────────────
+def load_profile_summary() -> pd.DataFrame:
+    """profile × 账户组双层汇总（闭合口径）。"""
+    return _read(PROFILES_DIR / "profile_summary.csv")
+
+
+def load_profile_curves() -> pd.DataFrame:
+    """profile × 账户组对齐累计闭合 P&L 曲线（close_time 升序）。"""
+    df = _read(PROFILES_DIR / "profile_curves.csv")
+    if not df.empty and "close_time" in df.columns:
+        df["close_time"] = pd.to_datetime(df["close_time"], utc=True, errors="coerce")
+    return df
+
+
+def load_profile_topn() -> pd.DataFrame:
+    """每个 profile × 账户组的 Top3 / Bot3 品种（描述性）。"""
+    return _read(PROFILES_DIR / "profile_topn.csv")
+
+
+# ── 稳定性/漂移监控产物（⑧h）────────────────────────────────────────────
+def load_rolling_metrics() -> pd.DataFrame:
+    """滚动窗口（7d/30d）胜率与 PF（描述性，附样本量资格）。"""
+    df = _read(DRIFT_DIR / "rolling_metrics.csv")
+    if not df.empty and "date" in df.columns:
+        df["date"] = pd.to_datetime(df["date"], utc=True, errors="coerce")
+    return df
+
+
+def load_window_distribution() -> pd.DataFrame:
+    """按时间窗口的赢/亏分布（描述性）。"""
+    return _read(DRIFT_DIR / "window_distribution.csv")
+
+
+def load_drift_flags() -> pd.DataFrame:
+    """description-only divergence 标记（样本量门槛联动，非统计结论）。"""
+    return _read(DRIFT_DIR / "drift_flags.csv")
+
+
+
 # ── 派生：闭合权益曲线（累计 closed_pl + 回撤）────────────────────────────
 def equity_curve(account_group: str | None = None) -> pd.DataFrame:
     """按 close_time 升序累计闭合 closed_pl，输出累计曲线与运行回撤。
@@ -146,6 +187,7 @@ def dataset_summary() -> dict:
     by_group = []
     for g in ACCOUNT_GROUPS:
         sub = closed[closed["account_group"] == g]
+        act = raw[(raw["account_group"] == g) & (raw["is_active"] == True)]  # noqa: E712
         gg = int(len(sub))
         by_group.append({
             "account_group": g,
@@ -153,7 +195,7 @@ def dataset_summary() -> dict:
             "closed_wins": int(sub["is_profit"].sum()),
             "win_rate_pct": round(int(sub["is_profit"].sum()) / gg * 100, 2) if gg else 0.0,
             "closed_pl": round(float(sub["closed_pl"].sum()), 2),
-            "floating_pl": round(float(sub["floating_pl"].sum()), 2),
+            "floating_pl": round(float(act["floating_pl"].sum()), 2),
         })
     return {
         "available": True,
@@ -190,3 +232,36 @@ def clear_caches() -> None:
     """清空 lru_cache（供测试在数据变更后重载）。"""
     load_trades.cache_clear()
     load_alignment_report.cache_clear()
+
+
+# ── 勾稽硬校验（#2：明细 ↔ 分组 ↔ 曲线终点 一致性）────────────────────────
+def reconcile_dataset() -> dict:
+    """明细、分组汇总与累计曲线终点三方勾稽。
+
+    返回 {"ok": bool, "checks": [(name, passed, detail), ...]}。
+    任一不一致即 ok=False；看板据此高优先告警，测试据此非零退出。
+    """
+    s = dataset_summary()
+    if not s.get("available"):
+        return {"ok": False, "checks": [("数据集可用", False, "all_trades.parquet 缺失")]}
+    checks: list[tuple[str, bool, str]] = []
+
+    groups = {g["account_group"]: g for g in s["by_account_group"]}
+    gsum_n = sum(g["closed_n"] for g in s["by_account_group"])
+    gsum_pl = round(sum(g["closed_pl"] for g in s["by_account_group"]), 2)
+    checks.append(("分组闭合笔数合计 == 闭合总数", gsum_n == s["closed_n"],
+                   f"{gsum_n} vs {s['closed_n']}"))
+    checks.append(("分组 closed_pl 合计 == 闭合 closed_pl",
+                   abs(gsum_pl - s["closed_pl"]) < 0.01, f"{gsum_pl} vs {s['closed_pl']}"))
+
+    for g in ACCOUNT_GROUPS:
+        eq = equity_curve(g)
+        if eq.empty:
+            continue
+        end = round(float(eq["cum_closed_pl"].iloc[-1]), 2)
+        grp = groups.get(g, {})
+        checks.append((f"{g} 累计曲线终点 == 组内合计",
+                       abs(end - float(grp.get("closed_pl", 0.0))) < 0.01,
+                       f"{end} vs {grp.get('closed_pl')}"))
+    return {"ok": all(ok for _, ok, _ in checks), "checks": checks}
+

@@ -40,8 +40,8 @@
 
 主线现状要点（数字口径见 [口径声明](#-口径声明d2-正式口径)）：
 
-- **9,051 笔实盘交易**（`all_trades.parquet` v2，27 列，2026-10-22 → 2026-12-03）× **3,770 条 MC 日频信号**（30 个品种）完成全量对齐，MATCHED 100%。
-- 闭合主口径：7,609 笔 TP/SL 闭合交易，闭合胜率 **67.76%**，`closed_pl` 合计 **51,865.54 SGD**。
+- **845 笔实盘交易**（`all_trades.parquet` v2，27 列，2026-10-22 → 2026-12-11）× **3,798 条 MC 日频信号**（30 个品种）完成全量对齐，MATCHED 100%。
+- 闭合主口径：711 笔 TP/SL 闭合交易，闭合胜率 **66.81%**，`closed_pl` 合计 **4,649.44 SGD**。
 - 可复现链路：6 个主线脚本 + 1 个单测文件（见下文“分析流水线复现”）。
 
 设计原则：
@@ -92,7 +92,7 @@ source venv/bin/activate
 
 选择启动模式：
 
-- `1` — Streamlit 面板 → [http://127.0.0.1:8501](http://127.0.0.1:8501)（当前 `app/dashboard.py` 消费 `data/processed/win_sizing/` 产物；F4 将扩展为四个只读页签）
+- `1` — Streamlit 面板 → [http://127.0.0.1:8501](http://127.0.0.1:8501)（`app/dashboard.py` 现为六个只读页签：概览/品种盈亏/时段表现/MC 置信度分层/规则结果/赢面×仓位；数据经 `app/data_loader.py` 直读 `data/processed/`）
 - `2` — FastAPI 后端 → [http://127.0.0.1:8123](http://127.0.0.1:8123)（`app/api.py` 骨架，F4-3 落实只读端点）
 - `3` — 同时启动两者（推荐）
 - `0` — 退出
@@ -128,7 +128,7 @@ docker compose up --build
 # ③ 品种映射：生成 config/instrument_map.csv（30 品种 × 5 个币种组）
 ./venv/bin/python scripts/build_instrument_map.py
 
-# ④ MC × 实盘全量对齐：9,051 笔明细 + 12 张汇总产物
+# ④ MC × 实盘全量对齐：845 笔明细 + 12 张汇总产物
 ./venv/bin/python scripts/mc_trade_full_analysis.py
 
 # ⑤ 汇总复算校验：由明细复算各汇总表并逐值比对（容差 0.02，全过退出码 0）
@@ -187,11 +187,11 @@ docker compose up --build
 | `validate_dataset.py` | 交易明细结构与 D2 口径校验（FAIL/WARN 分级；当前 0 FAIL / 6 WARN） |
 | `build_instrument_map.py` | 生成 `config/instrument_map.csv`：交易品种 ↔ MC 品种归一化映射 + 五组分组 |
 | `mc_alignment_core.py` | 共享对齐引擎：品种归一化、前置信号匹配、置信分档、方向映射；两个对齐脚本共用 |
-| `mc_trade_full_analysis.py` | MC 信号 × 全部 9,051 笔交易全量对齐，产出明细 + 12 张汇总产物 |
+| `mc_trade_full_analysis.py` | MC 信号 × 全部 845 笔交易全量对齐，产出明细 + 12 张汇总产物 |
 | `mc_trade_alignment.py` | 简版对齐调试脚本，与全量版逐列同口径（共用 `mc_alignment_core.py`） |
 | `verify_alignment_summaries.py` | 由对齐明细复算各汇总表并逐值比对（容差 0.02） |
 | `audit_alignment.py` | 分层抽 20 笔核验品种/时间/方向三规则，落 `audit_sample.csv` 与 `AUDIT.md`（当前 20/20） |
-| `analyze_mc_history.py` | 汇总 MC 日频 JSON 信号 → `mc_analysis_report.csv`（3,770 条 × 20 列，30 品种）与高置信集 `mc_analysis_highconf.csv`（1,653 条） |
+| `analyze_mc_history.py` | 汇总 MC 日频 JSON 信号 → `mc_analysis_report.csv`（3,798 条 × 20 列，30 品种）与高置信集 `mc_analysis_highconf.csv`（1,661 条） |
 | `analyze_win_sizing.py` | 赢面（TP 命中概率）× 仓位管理分层切面与反事实模拟 → `data/processed/win_sizing/` |
 | `build_dashboard.py` | 读取 win_sizing 产物，渲染离线单文件 HTML 看板 `reports/win_sizing_dashboard.html` |
 | `analyze_fcv2.py` | FCv2 策略日志阶段统计（临时分析视图） |
@@ -215,8 +215,8 @@ DeepLogTrace/
 ├── README.md                      ← 本文件
 ├── start.sh                       ← 一键启动（Streamlit / FastAPI 骨架）
 ├── requirements.txt               ← Python 依赖
-├── mc_analysis_report.csv         ← MC 信号汇总 3,770 条 × 20 列（30 品种）
-├── mc_analysis_highconf.csv       ← 高置信（≥0.55）信号 1,653 条
+├── mc_analysis_report.csv         ← MC 信号汇总 3,798 条 × 20 列（30 品种）
+├── mc_analysis_highconf.csv       ← 高置信（≥0.55）信号 1,661 条
 │
 ├── scripts/                       ← 主线分析脚本（见上表；仓库根调用）
 │   ├── analyze_trades.py / validate_dataset.py / build_instrument_map.py
@@ -237,7 +237,7 @@ DeepLogTrace/
 │   │   └── gemini_ai/              ← MC 日信号 JSON + 日志（D4 接入范围）
 │   ├── processed/
 │   │   ├── ai_training_cnn/
-│   │   │   ├── all_trades.parquet  ← 9,051 笔 × 27 列（v2，闭合口径为主）
+│   │   │   ├── all_trades.parquet  ← 845 笔 × 27 列（v2，闭合口径为主）
 │   │   │   ├── all_trades.csv      ← 同口径 CSV 版
 │   │   │   ├── performance_summary.csv      ← 分 profile 汇总
 │   │   │   ├── account_group_summary.csv    ← live_101 / live_small_001 分组汇总
@@ -246,7 +246,7 @@ DeepLogTrace/
 │   │   │   ├── logs_all.parquet / logs_all.csv   ← 解析后机器人日志
 │   │   │   ├── fcv2_analysis.txt / parse_report.csv
 │   │   └── mc/
-│   │   │   ├── mc_trade_full_report.csv     ← 对齐明细 9,051 行 × 41 列
+│   │   │   ├── mc_trade_full_report.csv     ← 对齐明细 845 行 × 41 列
 │   │   │   ├── mc_trade_alignment_result.csv ← 简版同口径明细
 │   │   │   ├── summary_*.csv（11 张）+ summary_counterfactual.json（1 张）← 12 张汇总产物
 │   │   │   ├── audit_sample.csv / AUDIT.md  ← 20 笔抽样审计记录
@@ -266,7 +266,7 @@ DeepLogTrace/
 │
 ├── app/
 │   ├── api.py                      ← FastAPI 骨架（F4-3 落实只读端点，无下单操作）
-│   └── dashboard.py                ← 当前 win_sizing 视图；F4 扩展为四页签只读看板
+│   └── dashboard.py                ← 六页签只读看板（含规则结果页签）
 │
 ├── src/                            ← ⛔ 冻结候选、未启用：ingestion/embedding/anomaly/search/llm_analyzer 均为空文件；
 │                                   ← 仅 utils.py 保留设备检测工具；本期不作为下一步开发对象
@@ -285,10 +285,10 @@ DeepLogTrace/
 
 1. **金额单位（D2-1）**：`realized_pl` / `closed_pl` / `floating_pl` 均为**账户记账货币 SGD 金额**；OANDA 口径下 **1 unit ≈ 1 SGD**；`pips`（点数）列不得与金额混用。
 2. **主力仓规模（D2-2）**：`live_101` 组主力 `units=10,000` 即约 **10,000 SGD 仓位规模**（另有 2,500 / 5,000 等变体）。
-3. **小额实盘组（D2-3）**：`live_small_001`（569 笔，units 1 / 2 / 4 / 1,000 混合）为**真金白银小额实盘账户，非模拟仓**；与 `live_101`（8,482 笔）量级相差约三个数量级，**两组 P&L 禁止跨组相加或直接比较**，分组数字只在 `account_group_summary.csv` 内分列展示。
-4. **ACTIVE 浮动处理（D2-4）**：风控主口径 = **闭合样本（TP/SL）**：7,609 笔闭合交易，`closed_pl` 合计 **51,865.54 SGD**，闭合胜率 **67.76% = 5,156 / 7,609**；1,442 笔 ACTIVE 的浮动值记入 `floating_pl`（合计 **+1,912.58 SGD**），**单列展示，不计入合计 P&L、不进胜率分母**；描述性含浮动合计 53,778.11 SGD 仅供参考；F3 规则回测只使用 TP/SL 闭合样本。
+3. **小额实盘组（D2-3）**：`live_small_001`（112 笔，units 1 / 2 / 4 / 1,000 混合）为**真金白银小额实盘账户，非模拟仓**；与 `live_101`（733 笔）量级相差约三个数量级，**两组 P&L 禁止跨组相加或直接比较**，分组数字只在 `account_group_summary.csv` 内分列展示。
+4. **ACTIVE 浮动处理（D2-4）**：风控主口径 = **闭合样本（TP/SL）**：711 笔闭合交易，`closed_pl` 合计 **4,649.44 SGD**，闭合胜率 **66.81% = 475 / 711**；134 笔 ACTIVE 的浮动值记入 `floating_pl`（合计 **+65.75 SGD**），**单列展示，不计入合计 P&L、不进胜率分母**；描述性含浮动合计 4,715.19 SGD 仅供参考；F3 规则回测只使用 TP/SL 闭合样本。
 
-勾稽关系：`closed_pl.sum() (51,865.54) + floating_pl.sum() (1,912.58) ≈ realized_pl.sum() (53,778.11)`，差额 >1 SGD 校验器判 FAIL。
+勾稽关系：`closed_pl.sum() (4,649.44) + floating_pl.sum() (65.75) ≈ realized_pl.sum() (4,715.19)`，差额 >1 SGD 校验器判 FAIL。
 
 ---
 

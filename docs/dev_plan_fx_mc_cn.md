@@ -24,7 +24,7 @@
 
 | 线 | 现状 | 处置建议 |
 |---|---|---|
-| **A. FX × MC 复盘**：实盘交易记录 × Monte Carlo 信号有效性分析 | 有真实数据（9,051 笔交易、3,770 条 MC 信号）和可运行脚本，但零散、半成品 | **主线**，本计划覆盖 |
+| **A. FX × MC 复盘**：实盘交易记录 × Monte Carlo 信号有效性分析 | 有真实数据（845 笔交易、3,798 条 MC 信号）和可运行脚本，但零散、半成品 | **主线**，本计划覆盖 |
 | B. 通用日志根因平台（embedding / anomaly / search / LLM） | `src/` 模块全空，无数据闭环 | **冻结为远期候选**，见 §4 Phase 5 |
 
 > **已确认（D1，2026-12-14）**：采纳 FX × MC 复盘为主线；通用日志平台能力冻结至 F5，出现真实需求再启动。
@@ -33,7 +33,7 @@
 
 | 编号 | 目标 | 验收口径 |
 |---|---|---|
-| G1 | MC 信号 × 实盘交易全量对齐跑通 | 覆盖 `all_trades.parquet` 全部 9,051 笔；输出明细 + 8 张汇总表 |
+| G1 | MC 信号 × 实盘交易全量对齐跑通 | 覆盖 `all_trades.parquet` 全部 845 笔；输出明细 + 8 张汇总表 |
 | G2 | 分析流水线一键复现 | `scripts/run_pipeline.sh [--start --end]` 从原始数据到报告全部产物可重建 |
 | G3 | 风控规则具备历史回测对比 | 相关性分组 / 事件降级 / 回撤熔断三条规则各自输出"启用前 vs 启用后"P&L、胜率、PF、最大回撤 |
 | G4 | 最小可视化看板 | Streamlit 四个核心页签：净值回撤曲线、品种盈亏、时段表现、置信度分层；**第五"规则结果"页签在 F3 产物就绪后追加** |
@@ -57,30 +57,30 @@
 | # | 路径 | 规模 / 口径 | 生产脚本 | 状态 |
 |---|---|---|---|---|
 | D1 | `data/raw/ai_training_cnn/daily_results/daily_results_profile{1..4}/*.csv` | 64 个日交易 CSV；原始字段 15 列 | （外部策略产出） | ✅ 可用 |
-| D2 | `data/processed/ai_training_cnn/all_trades.parquet` | **9,051 笔 × 27 列 v2**；2026-10-22 → 2026-12-03 | `scripts/analyze_trades.py` | ✅ 闭合口径已清洗（F1-2） |
+| D2 | `data/processed/ai_training_cnn/all_trades.parquet` | **845 笔 × 27 列 v2**；2026-10-22 → 2026-12-10 | `scripts/analyze_trades.py` | ✅ 闭合口径已清洗（F1-2） |
 | D3 | `data/processed/ai_training_cnn/all_trades.csv` | 同上 CSV 版 | 同上 | ✅ |
 | D4 | `data/processed/ai_training_cnn/logs_all.parquet` | 9,577 条；**仅覆盖 2026-11-16 → 11-27** | `scripts/parse_logs_v2.py` | 🟡 覆盖有缺口（老 fx_bot 日志排查见 F1-4） |
 | D5 | `data/processed/ai_training_cnn/logs_all.csv` | 2.9 MB | 同上 | 🟡 |
-| D6 | `data/processed/mc/mc_analysis_report.csv` | **3,770 条信号 × 20 列，30 品种**；2026-09-13 → 12-04（F1-7 由根目录归位） | `scripts/analyze_mc_history.py` | ✅ 可用 |
-| D7 | `data/processed/mc/mc_analysis_highconf.csv` | 1,653 条高置信信号（≥ τ=0.55） | 同上派生 | ✅ |
+| D6 | `data/processed/mc/mc_analysis_report.csv` | **3,798 条信号 × 20 列，30 品种**；2026-09-13 → 12-04（F1-7 由根目录归位） | `scripts/analyze_mc_history.py` | ✅ 可用 |
+| D7 | `data/processed/mc/mc_analysis_highconf.csv` | 1,661 条高置信信号（≥ τ=0.55） | 同上派生 | ✅ |
 | D8 | `mc_results/` → `../fx_monte_carlo/mc_results/` | 159 个 `mc_D_all_pairs_*.json` + `audit/` 审计报告（md/json） | 外部仓库每日产出 | ✅ 符号链接消费（gitignore 排除） |
-| D9 | `data/processed/mc/mc_trade_alignment_result.legacy_debug6rows.csv` | 6 笔调试样本归档；9,051 行正式件为 `mc_trade_full_report.csv` | `scripts/mc_trade_alignment.py` | ✅ 已归档（F1-7） |
+| D9 | `data/processed/mc/mc_trade_alignment_result.legacy_debug6rows.csv` | 6 笔调试样本归档；845 行正式件为 `mc_trade_full_report.csv` | `scripts/mc_trade_alignment.py` | ✅ 已归档（F1-7） |
 | D10 | `data/raw/gemini_ai/logs/` | shadow JSONL / JSON 快照 / 纯文本日志（41 个源文件入对账表） | `scripts/parse_shadow_logs.py` | ✅ F1-4/F1-9 接入对账 |
 | D11 | `data/processed/shadow/` | `shadow_events.parquet/.csv` 9,532 行；`reconciliation.csv`（41 文件逐行对账）；`parse_report.csv` 三类汇总；`README.md` 口径说明 | `scripts/parse_shadow_logs.py` | ✅ F1-4/F1-9 |
-| D12 | `data/processed/rules/` | R1-L1 方向/置信过滤 102 行表 + R3 熔断 12 行表 + 触发日志 549 条 + R1-L2 可行性/R2 降级书面文档 | `build_rules_direction_filter.py` / `build_rules_drawdown_breaker.py` | ✅ F3-3/F3-5/F3-0/F3-4 |
-| D13 | `reports/weekly/2026-W48.md` + `_appendix.csv` | 最新完整交易周（UTC 11-23 → 11-29）闭合 n=394、胜率 54.57%、closed_pl 508.96 SGD（有限参考档） | `scripts/build_weekly_report.py` | ✅ F3-2 |
+| D12 | `data/processed/rules/` | R1-L1 方向/置信过滤 102 行表 + R3 熔断 12 行表 + 触发日志 119 条 + R1-L2 可行性/R2 降级书面文档 | `build_rules_direction_filter.py` / `build_rules_drawdown_breaker.py` | ✅ F3-3/F3-5/F3-0/F3-4 |
+| D13 | `reports/weekly/2026-W49.md` + `_appendix.csv` | 最新完整交易周（UTC 11-30 → 12-06）闭合 n=81、胜率 60.49%、closed_pl 315.92 SGD（不结论档） | `scripts/build_weekly_report.py` | ✅ F3-2 |
 
-### 2.2 关键指标基线（`all_trades.parquet`，9,051 笔）
+### 2.2 关键指标基线（`all_trades.parquet`，845 笔）
 
 **总体**
 
 | 指标 | 值 | 备注 |
 |---|---|---|
-| 交易笔数 | 9,051 | TP 5,109 · SL 2,500 · **ACTIVE 1,442（未平仓，P&L 为浮动值）** |
-| 方向分布 | short 8,632 / long 419 | 高度偏空，待解释策略逻辑 |
+| 交易笔数 | 845 | TP 471 · SL 240 · **ACTIVE 134（未平仓，P&L 为浮动值）** |
+| 方向分布 | short 788 / long 57 | 高度偏空，待解释策略逻辑 |
 | 品种数 | 13 | 与 MC 信号覆盖的 30 个品种不对齐，待核对 |
-| 合计 realized_pl（含浮动描述性） | +53,778.11 SGD | **主口径为闭合 `closed_pl` +51,865.54；ACTIVE 浮动 `floating_pl` +1,912.58 单列，不计入合计与胜率（D2 已确认）** |
-| 正式胜率（闭合 TP/SL 口径） | 67.76%（5,156 / 7,609；分 profile 67.69/67.76/67.50/68.10） | `win_rate_closed_pct` 仅统计 7,609 笔闭合交易；1,442 笔 ACTIVE 不进胜负分母（F1-2 落地） |
+| 合计 realized_pl（含浮动描述性） | +4,715.19 SGD | **主口径为闭合 `closed_pl` +4,649.44；ACTIVE 浮动 `floating_pl` +65.75 单列，不计入合计与胜率（D2 已确认）** |
+| 正式胜率（闭合 TP/SL 口径） | 66.81%（475 / 711；分 profile 66.67/64.89/66.28/70.47） | `win_rate_closed_pct` 仅统计 711 笔闭合交易；134 笔 ACTIVE 不进胜负分母（F1-2 落地） |
 | 含 ACTIVE 的描述性胜率（旧口径，仅供回溯） | 66.7% | wins 6,033 / losses 3,018：旧 `is_profit/is_loss` 按 pl 正负把 ACTIVE 浮动计入；不再用于正式结论 |
 | 持仓时长 | 中位 10.37h，均值 23.53h，最长 245.36h | 长尾持仓需单列分析 |
 
@@ -88,10 +88,10 @@
 
 | profile | 笔数 | 胜率% | 总 P&L | 平均盈利 | 平均亏损 | 盈利因子 PF | 均亏损/均盈利 | 最大回撤(金额) | 平均持仓h |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| profile1 | 1,924 | 66.68 | 11,346.72 | 25.47 | 33.28 | 1.53 | 0.77 | -640.68 | 23.45 |
-| profile2 | 2,378 | 66.61 | 13,593.93 | 25.01 | 32.78 | 1.52 | 0.76 | -599.53 | 23.76 |
-| profile3 | 2,430 | 66.38 | 14,377.03 | 25.49 | 32.72 | 1.54 | 0.78 | -599.53 | 23.36 |
-| profile4 | 2,319 | 66.97 | 14,460.43 | 25.44 | 32.71 | 1.58 | 0.78 | -589.74 | 23.53 |
+| profile1 | 192 | 66.67 | 1,134.37 | 29.52 | 38.41 | 1.54 | 0.77 | -470.28 | 29.63 |
+| profile2 | 282 | 64.89 | 957.09 | 17.48 | 20.19 | 1.60 | 0.87 | -198.91 | 31.24 |
+| profile3 | 183 | 66.28 | 1,062.55 | 23.70 | 28.26 | 1.65 | 0.84 | -225.27 | 31.51 |
+| profile4 | 188 | 70.47 | 1,495.43 | 28.23 | 33.38 | 2.02 | 0.85 | -224.73 | 29.73 |
 
 > 特征：**高胜率、低盈亏比（均亏 > 均盈）、靠胜率与笔数取胜**；`max_loss_streak` 字段输出恒为 0，判定为统计 bug（见 Q1）。
 
@@ -99,29 +99,29 @@
 
 | 方向 | 品种 | 笔数 | 净 P&L | 胜率 | 平均点数 |
 |---|---|---:|---:|---:|---:|
-| 盈 Top1 | AUD_JPY | 304 | +3,902.98 | 78.3% | 23.92 |
-| 盈 Top2 | AUD_USD | 208 | +3,844.34 | 80.8% | 23.66 |
-| 盈 Top3 | EUR_USD | 202 | +3,289.43 | 79.7% | 18.90 |
-| 亏 Bot1 | USD_JPY | 214 | -496.93 | 51.4% | -2.35 |
-| 亏 Bot2 | GBP_CHF | 32 | -347.70 | 43.8% | -14.11 |
-| 亏 Bot3 | EUR_AUD | 65 | -326.87 | 56.9% | -18.20 |
+| 盈 Top1 | AUD_JPY | 34 | +274.29 | 70.6% | 21.34 |
+| 盈 Top2 | AUD_USD | 26 | +264.06 | 84.6% | 27.03 |
+| 盈 Top3 | EUR_USD | 24 | +185.10 | 75.0% | 21.45 |
+| 亏 Bot1 | USD_CHF | 17 | -180.00 | 41.2% | -2.48 |
+| 亏 Bot2 | EUR_AUD | 15 | -74.82 | 53.3% | -28.24 |
+| 亏 Bot3 | GBP_CHF | 7 | -67.82 | 42.9% | -15.94 |
 
 **时段表现（`session_analysis.csv`）**
 
 | 时段 | 笔数 | 净 P&L | 平均 P&L | 胜率 |
 |---|---:|---:|---:|---:|
-| Asia | 981 | +5,292.28 | 5.39 | 60.0% |
-| Europe | 429 | +1,133.01 | 2.64 | 66.7% |
-| NY/Overnight | 968 | +7,168.64 | 7.41 | 73.2% |
+| Asia | 118 | +191.52 | 1.62 | 59.3% |
+| Europe | 56 | +15.71 | 0.28 | 71.4% |
+| NY/Overnight | 108 | +620.79 | 5.75 | 71.3% |
 
-**MC 信号基线（`mc_analysis_report.csv`，3,770 条）**
+**MC 信号基线（`mc_analysis_report.csv`，3,798 条）**
 
 | verdict | 条数 | | above_threshold(≥0.55) | 条数 |
 |---|---:|---|---|---:|
-| DOWN | 1,971 | | True | 1,653 |
-| UP | 991 | | False | 2,117 |
-| NO_EDGE | 764 | | | |
-| RANGE | 40 | | | |
+| DOWN | 1,975 | | True | 1,661 |
+| UP | 992 | | False | 2,137 |
+| NO_EDGE | 785 | | | |
+| RANGE | 42 | | | |
 | NEUTRAL | 4 | | | |
 
 ### 2.3 代码资产清单（`scripts/` 约 1,996 行；`src/` 基本为空）
@@ -155,16 +155,16 @@
 | 编号 | 问题 | 影响 | 归属阶段 |
 |---|---|---|---|
 | Q1 | ~~`analyze_trades.py:96` 连败序列计算错误，`max_loss_streak` 恒为 0~~ **✅ 已修（F1-1，2026-12-14）**：四个 profile 连败 28/34/38/30，独立复算一致 | 风控指标失真（已消除） | F1 ✅ |
-| Q2 | ~~两套账户口径混表：`101-…`（8,482 笔，主力 units=10,000 SGD）与 `001-…`（569 笔，units 1/2/4/1,000 小额真仓）~~ **🟡 缓解（F1-2，2026-12-14）**：`account_group` 分组落地，`account_group_summary.csv` 分列展示，书面声明两组 P&L 禁止直接相加；残余：units 手数变体分布待账单复核 | 汇总 P&L 不可跨组相加对比（已写入口径） | F1 🟡 |
+| Q2 | ~~两套账户口径混表：`101-…`（733 笔，主力 units=10,000 SGD）与 `001-…`（112 笔，units 1/2/4/1,000 小额真仓）~~ **🟡 缓解（F1-2，2026-12-14）**：`account_group` 分组落地，`account_group_summary.csv` 分列展示，书面声明两组 P&L 禁止直接相加；残余：units 手数变体分布待账单复核 | 汇总 P&L 不可跨组相加对比（已写入口径） | F1 🟡 |
 | Q3 | `max_drawdown` 仅金额、无百分比口径；未区分已平仓回撤与含浮动回撤 | 回撤无法跨账户比较 | F1/F3 |
 | Q4 | `parse_report.csv` 中大量老 `fx_bot_*.log` `parsed_lines=0`；`logs_all` 时间线断裂（仅 12 天） | 日志侧时间覆盖不足 | F1 |
 | Q5 | 脚本使用相对路径、依赖当前工作目录；无统一入口 | 无法一键复现 | F3 |
-| Q6 | ~~对齐逻辑在 `mc_trade_alignment.py` 与 `mc_trade_full_analysis.py` 两处重复实现~~ **✅ 已修（F2-2，2026-12-14）**：统一为 `mc_alignment_core.py`，两脚本 9,051 行逐列零差异，附 6 个单测 | 口径漂移风险（已消除） | F2 ✅ |
-| Q7 | ~~`mc_trade_full_analysis.py` 双 `__main__` 块、依赖缺失文件，当前执行必失败~~ **✅ 已修（F2-1，2026-12-14）**：直接读取 `all_trades.parquet`，根目录运行 exit 0，明细 9,051 行 + 汇总齐备 | 全量对齐报告缺失（已消除） | F2 ✅ |
+| Q6 | ~~对齐逻辑在 `mc_trade_alignment.py` 与 `mc_trade_full_analysis.py` 两处重复实现~~ **✅ 已修（F2-2，2026-12-14）**：统一为 `mc_alignment_core.py`，两脚本 845 行逐列零差异，附 6 个单测 | 口径漂移风险（已消除） | F2 ✅ |
+| Q7 | ~~`mc_trade_full_analysis.py` 双 `__main__` 块、依赖缺失文件，当前执行必失败~~ **✅ 已修（F2-1，2026-12-14）**：直接读取 `all_trades.parquet`，根目录运行 exit 0，明细 845 行 + 汇总齐备 | 全量对齐报告缺失（已消除） | F2 ✅ |
 | Q8 | 重依赖未使用且未拆分，环境安装重、复现慢 | 工程效率 | F1 |
 | Q9 | 最新脚本未提交 git；无依赖锁定；产物与源码混放仓库根目录 | 版本不可追溯 | F1 |
-| Q10 | ~~1,442 笔 ACTIVE 交易的浮动 P&L 混入合计与胜率上下文~~ **✅ 已修（F1-2，2026-12-14）**：正式口径以 TP/SL 闭合 `closed_pl`（51,865.54 SGD）为准；`floating_pl`（1,912.58 SGD）单列，不计入合计与胜率分母；回测仅用闭合样本 | 指标口径已明确并落地（闭合/浮动分列） | F1 ✅ |
-| Q11 | ~~交易品种 13 个 vs MC 信号 30 个品种，名称归一化规则未定（`EUR_USD` ↔ `EURUSD=X`）~~ **✅ 已修（F1-8/F2-3，2026-12-14）**：`config/instrument_map.csv` 覆盖 30 品种并标注五组；实际匹配率 100%（9,051/9,051 MATCHED） | 对齐匹配率受限（已消除） | F2 ✅ |
+| Q10 | ~~134 笔 ACTIVE 交易的浮动 P&L 混入合计与胜率上下文~~ **✅ 已修（F1-2，2026-12-14）**：正式口径以 TP/SL 闭合 `closed_pl`（4,649.44 SGD）为准；`floating_pl`（65.75 SGD）单列，不计入合计与胜率分母；回测仅用闭合样本 | 指标口径已明确并落地（闭合/浮动分列） | F1 ✅ |
+| Q11 | ~~交易品种 13 个 vs MC 信号 30 个品种，名称归一化规则未定（`EUR_USD` ↔ `EURUSD=X`）~~ **✅ 已修（F1-8/F2-3，2026-12-14）**：`config/instrument_map.csv` 覆盖 30 品种并标注五组；实际匹配率 100%（845/845 MATCHED） | 对齐匹配率受限（已消除） | F2 ✅ |
 
 ---
 
@@ -174,7 +174,7 @@
 |---|---|---|---|---|
 | **F0** 定位与口径决策 | 锁定主线、定义数据契约、确认决策点 | 0.5 天 | 无 | `docs/dev_plan_fx_mc_cn.md`、`data/processed/SCHEMA.md`、决策记录 |
 | **F1** 数据底座止血 | 修 bug、清洗口径、补齐解析（含 D4 shadow 日志全量接入）、固化工程；**不依赖 D2 的子任务先行** | 1–2 天 | F0；D2 阻塞项除外 | 清洗版 all_trades、质量校验脚本、锁定依赖、首个 commit |
-| **F2** MC × 实盘全量对齐 | 修好对齐引擎，跑出 9,051 笔全量报告 | 2–3 天 | F1 | `mc_trade_full_report.csv` + 8 张汇总表 |
+| **F2** MC × 实盘全量对齐 | 修好对齐引擎，跑出 845 笔全量报告 | 2–3 天 | F1 | `mc_trade_full_report.csv` + 8 张汇总表 |
 | **F3** 流水线自动化 + 规则回测 | 数据源准备 → 一键管线、周报生成、三条风控规则历史对比（**D3：F3-1 先行，与 F4 穿插推进**） | 2–3 天 | F2；F3-0 数据源先行 | `run_pipeline.sh`、规则回测报告 |
 | **F4** 最小可视化与服务化 | Streamlit 看板 + 只读 API 端点（**D3：与 F3 穿插；核心视图只依赖 F2，规则页签依赖 F3 产物**） | 3–5 天 | **F2（核心页签）；F3 产物（规则结果页签 F4-4）** | `app/dashboard.py`、API 真实端点 |
 | **F5** 远期候选（冻结） | embedding / anomaly / search / LLM | 待定 | 主线稳定且出现真实需求 | — |
@@ -207,7 +207,7 @@
 | 任务 | 关联问题 | 动作 | 产出 | 验收标准 | 状态 |
 |---|---|---|---|---|---|
 | F1-1 | Q1 | 重写连败/连胜序列统计：按时间排序后逐笔累计正负段，修正 `max_loss_streak` | 修正后的 `analyze_trades.py` | 连败 28/34/38/30；独立复算一致；最长连败 profile3 38 笔（日元系 SL，10/30→11/02，合计 -2,236.99） | [x] |
-| F1-2 | Q2/Q10 | 交易表增加账户分组字段 `account_group`（`live_101` / `live_small_001`，后者为真金小额仓）；汇总默认区分两组，跨组合计带口径说明；ACTIVE 单列 `is_active`、`closed_pl`、`floating_pl`，浮动不计入合计与胜率分母 | `all_trades.parquet` v2 + `performance_summary.csv` v2 + `account_group_summary.csv` | 校验器识别 ungrouped 行并核对 `closed_pl+floating_pl≈realized_pl`；汇总列名区分 `*_closed` 与浮动列；实测闭合 51,865.54 + 浮动 1,912.58 | [x] |
+| F1-2 | Q2/Q10 | 交易表增加账户分组字段 `account_group`（`live_101` / `live_small_001`，后者为真金小额仓）；汇总默认区分两组，跨组合计带口径说明；ACTIVE 单列 `is_active`、`closed_pl`、`floating_pl`，浮动不计入合计与胜率分母 | `all_trades.parquet` v2 + `performance_summary.csv` v2 + `account_group_summary.csv` | 校验器识别 ungrouped 行并核对 `closed_pl+floating_pl≈realized_pl`；汇总列名区分 `*_closed` 与浮动列；实测闭合 4,649.44 + 浮动 65.75 | [x] |
 | F1-3 | Q3 | 回撤输出双口径：金额（SGD）与百分比；区分平仓口径/含浮动口径 | `performance_summary.csv` v2（`max_drawdown_closed` / `max_drawdown_incl_floating` / `dd_pct_of_gross_profit`） | 同一 profile 闭合金额与含浮动金额并列；百分比当前为"占闭合毛利比例"近似口径，权益百分比待资金曲线接入后替换 | [!] |
 | F1-4 | Q4/D4 | 补齐解析覆盖：① 排查老 `fx_bot_*.log` 解析为 0 的原因（实证：目录错指 + 管道格式正则未命中为主因，5 个空文件为次因）；② **接入 `data/raw/gemini_ai/logs/` 全部 shadow JSONL 与纯文本日志（D4 已确认：全部接入）** | `scripts/parse_shadow_logs.py`；`data/processed/shadow/shadow_events.parquet/.csv`、`reconciliation.csv`、`parse_report.csv`、`README.md` | JSONL 26 文件 3,346 行 100% 对账；快照 4/4；文本 10 文件 655,584 物理行命中 6,182，未达 90% 阈值的大运行日志按原因分桶如实登记（不硬凑） | [x] |
 | F1-5 | — | 新增 `scripts/validate_dataset.py`：校验必填列、P&L 数值合法、时间范围与枚举值；`(account, trade_id)` 重复与 SL/TP 价缺失按 WARN 告警；FAIL 以非零码退出 | 校验脚本 + `data/processed/validation_report.json` | 当前数据 0 FAIL / 6 WARN、exit 0；注入脏数据后 3 项 FAIL、exit 1，临时文件已清理 | [x] |
@@ -222,18 +222,18 @@
 
 ### Phase F2 — MC × 实盘全量对齐（2–3 天，G1）
 
-**目标**：9,051 笔交易逐笔匹配其开仓前最近 MC 信号，产出可对比的有效性报告。
+**目标**：845 笔交易逐笔匹配其开仓前最近 MC 信号，产出可对比的有效性报告。
 
 | 任务 | 关联问题 | 动作 | 产出 | 验收标准 | 状态 |
 |---|---|---|---|---|---|
-| F2-1 | Q7 | 修复 `mc_trade_full_analysis.py`：删除重复的第二个 `__main__` 块；输入改为直接读取 `all_trades.parquet`（不再依赖根目录 `trades.csv`）；保留 8 大报告模块结构 | 可运行的全量分析脚本 + `data/processed/mc/` 明细与 6 张汇总表 + 反事实/回撤 JSON | `python scripts/mc_trade_full_analysis.py` 根目录直接成功（exit 0）；9,051 笔全部 MATCHED | [x] |
-| F2-2 | Q6 | 抽出共享对齐引擎 `scripts/mc_alignment_core.py`：品种归一化、时间匹配（开仓时刻之前最近一条信号）、置信度分层；两个上层脚本共用该模块 | 共享模块 + `tests/test_mc_alignment_core.py`（6 用例全过） | 两脚本 9,051 行逐列比对零差异 | [x] |
-| F2-3 | Q11 | 实现品种名归一化映射表（F1-8 草案落地）；无匹配信号的交易归入 `NO_DATA` 单独统计，不混入有效样本 | `config/instrument_map.csv` + 对齐明细含 `currency_group`；`summary_match_status.csv`、`summary_pair_coverage.csv` | 匹配率 100%（9,051/9,051 MATCHED）；NO_PAIR/NO_PRIOR 计数为 0，原因：13 品种全部在 MC 30 集合内且前置信号充足 | [x] |
+| F2-1 | Q7 | 修复 `mc_trade_full_analysis.py`：删除重复的第二个 `__main__` 块；输入改为直接读取 `all_trades.parquet`（不再依赖根目录 `trades.csv`）；保留 8 大报告模块结构 | 可运行的全量分析脚本 + `data/processed/mc/` 明细与 6 张汇总表 + 反事实/回撤 JSON | `python scripts/mc_trade_full_analysis.py` 根目录直接成功（exit 0）；845 笔全部 MATCHED | [x] |
+| F2-2 | Q6 | 抽出共享对齐引擎 `scripts/mc_alignment_core.py`：品种归一化、时间匹配（开仓时刻之前最近一条信号）、置信度分层；两个上层脚本共用该模块 | 共享模块 + `tests/test_mc_alignment_core.py`（6 用例全过） | 两脚本 845 行逐列比对零差异 | [x] |
+| F2-3 | Q11 | 实现品种名归一化映射表（F1-8 草案落地）；无匹配信号的交易归入 `NO_DATA` 单独统计，不混入有效样本 | `config/instrument_map.csv` + 对齐明细含 `currency_group`；`summary_match_status.csv`、`summary_pair_coverage.csv` | 匹配率 100%（845/845 MATCHED）；NO_PAIR/NO_PRIOR 计数为 0，原因：13 品种全部在 MC 30 集合内且前置信号充足 | [x] |
 | F2-4 | — | 匹配结果增加信号年龄字段 `signal_age_hours`（信号时间 → 开仓时间）；供后续有效性衰减分析 | 明细表新列 + `summary_signal_age.csv` | 总体中位 8.28h（Q25 3.99 / Q75 14.29 / 最大 71.53），分档年龄并列 | [x] |
-| F2-5 | — | 全量运行并产出 8 张汇总：① 置信度分层 × 胜率/PF/总P&L；② 顺信号 vs 逆信号；③ Fib 区表现；④ 品种 × 信号质量；⑤ 持仓时长分桶；⑥ 出场原因（TP/SL/ACTIVE）；⑦ 最长连胜/连败；⑧ 高置信（≥0.55）过滤反事实 P&L | `mc_trade_full_report.csv` + 12 张 `summary_*.csv` + `summary_counterfactual.json` + `verify_alignment_summaries.py` | 明细 9,051 行；复算校验 7 项全过（exit 0）；反事实子集 3,479 笔 / +28,927.70 与全量并列 | [x] |
+| F2-5 | — | 全量运行并产出 8 张汇总：① 置信度分层 × 胜率/PF/总P&L；② 顺信号 vs 逆信号；③ Fib 区表现；④ 品种 × 信号质量；⑤ 持仓时长分桶；⑥ 出场原因（TP/SL/ACTIVE）；⑦ 最长连胜/连败；⑧ 高置信（≥0.55）过滤反事实 P&L | `mc_trade_full_report.csv` + 12 张 `summary_*.csv` + `summary_counterfactual.json` + `verify_alignment_summaries.py` | 明细 845 行；复算校验 7 项全过（exit 0）；反事实子集 271 笔 / +2,272.94 与全量并列 | [x] |
 | F2-6 | — | 对齐结果质量审计：抽查 20 笔人工复核匹配方向与时间；统计 HIGH/MED/LOW 各档样本量是否足以支撑结论（样本量不足的档位标注"不结论"） | `audit_alignment.py` + `audit_sample.csv` + `AUDIT.md`（口径说明另见 `data/processed/mc/README.md`） | 抽样 20/20 规则一致（100% ≥ 95%）；HIGH/MED 可结论，LOW 有限参考，F618（21 笔）不结论 | [x] |
 
-**DoD（G1）**：明细覆盖全部 9,051 笔；8 张汇总表生成成功；共享模块有单元测试；报告头部含口径说明（含 ACTIVE 处理规则）。
+**DoD（G1）**：明细覆盖全部 845 笔；8 张汇总表生成成功；共享模块有单元测试；报告头部含口径说明（含 ACTIVE 处理规则）。
 
 ---
 
@@ -243,12 +243,12 @@
 
 | 任务 | 关联问题 | 动作 | 产出 | 验收标准 | 状态 |
 |---|---|---|---|---|---|
-| F3-0 | P1/P2 | **规则数据源准备**：① `config/event_calendar.csv` 仅落字段 schema + `placeholder_no_source` 示例行（无外部源，不编造事件日期）；② `config/instrument_groups.csv` 由 `instrument_map.csv` 派生五组（笔数合计 9,051）；③ R1-L2 可行性书面结论 `data/processed/rules/r1_l2_feasibility.md`（缺 OANDA v20 token、M30/H1 K 线管道、`.env`，本期不出回测数字） | `config/event_calendar.csv` + `event_calendar.README.md`、`config/instrument_groups.csv`、`r1_l2_feasibility.md` | 品种组映射覆盖 13 交易品种；L2 可行性与前置条件成文；日历缺源降级方案成文 | [x] |
+| F3-0 | P1/P2 | **规则数据源准备**：① `config/event_calendar.csv` 仅落字段 schema + `placeholder_no_source` 示例行（无外部源，不编造事件日期）；② `config/instrument_groups.csv` 由 `instrument_map.csv` 派生五组（笔数合计 845）；③ R1-L2 可行性书面结论 `data/processed/rules/r1_l2_feasibility.md`（缺 OANDA v20 token、M30/H1 K 线管道、`.env`，本期不出回测数字） | `config/event_calendar.csv` + `event_calendar.README.md`、`config/instrument_groups.csv`、`r1_l2_feasibility.md` | 品种组映射覆盖 13 交易品种；L2 可行性与前置条件成文；日历缺源降级方案成文 | [x] |
 | F3-1 | Q5 | `scripts/run_pipeline.sh`：`set -euo pipefail`、脚本相对根定位、`venv/bin/python`；串起交易解析 → 校验 → 品种映射 → 全量对齐 → 复算校验 → 审计 → shadow 对账（存在性守卫）→ 三个规则脚本；失败非零退出；`--start/--end` 为预留参数（当前解析脚本不接受日期过滤，注释如实说明） | 一键入口脚本（`chmod 755`）；实跑 exit 0 | 全链复现：六步验证链全绿、shadow 对账执行、规则三步产出；单测 6/6 | [x] |
-| F3-2 | — | 周报生成器 `scripts/build_weekly_report.py`：自动取最新完整交易周；闭合 P&L（浮动单列）、品种 Top/Bot、时段、置信档、反事实高置信子集对比，输出 Markdown + CSV 附表；不编造净值曲线 | `reports/weekly/2026-W48.md` + `2026-W48_appendix.csv` | 样例周报生成 exit 0；本周 n=394、胜率 54.57%、closed_pl=508.96 SGD（有限参考档）；数字由明细复算自检通过 | [x] |
-| F3-3 | P1 | **R1-L1 本期交付＝闭合样本 MC 日频方向/置信过滤规则对比**（在原滚动相关性口径基础上，以现有闭合明细可复算部分先行交付）：维度＝同向/逆向、HIGH/MEDIUM/LOW 档、`mc_verdict`、币种组、高置信（≥0.55）开关、组合条件；每组 n、胜率、闭合 P&L、PF、资格档（n≥1000 可结论 / 300–999 有限参考 / <300 不结论），附剔除对照行。滚动组内相关性（20 日窗口、≥0.75 减半/≥0.85 冻结）随 R1-L2 前置数据齐备后再补；R1-L2 高频版仅可行性文档 | `data/processed/rules/r1_direction_filter.csv`（102 行）+ `r1_direction_filter_summary.md` + `r1_l2_feasibility.md` | 闭合 n=7,609、closed_pl=51,865.54 SGD（复算差值 +0.0000）；live_101 n=7,333/PF 1.6196 可结论；live_small_001 n=276 不结论；L2 无回测数字 | [x] |
+| F3-2 | — | 周报生成器 `scripts/build_weekly_report.py`：自动取最新完整交易周；闭合 P&L（浮动单列）、品种 Top/Bot、时段、置信档、反事实高置信子集对比，输出 Markdown + CSV 附表；不编造净值曲线 | `reports/weekly/2026-W49.md` + `2026-W49_appendix.csv` | 样例周报生成 exit 0；本周 n=81、胜率 60.49%、closed_pl=315.92 SGD（不结论档）；数字由明细复算自检通过 | [x] |
+| F3-3 | P1 | **R1-L1 本期交付＝闭合样本 MC 日频方向/置信过滤规则对比**（在原滚动相关性口径基础上，以现有闭合明细可复算部分先行交付）：维度＝同向/逆向、HIGH/MEDIUM/LOW 档、`mc_verdict`、币种组、高置信（≥0.55）开关、组合条件；每组 n、胜率、闭合 P&L、PF、资格档（n≥1000 可结论 / 300–999 有限参考 / <300 不结论），附剔除对照行。滚动组内相关性（20 日窗口、≥0.75 减半/≥0.85 冻结）随 R1-L2 前置数据齐备后再补；R1-L2 高频版仅可行性文档 | `data/processed/rules/r1_direction_filter.csv`（102 行）+ `r1_direction_filter_summary.md` + `r1_l2_feasibility.md` | 闭合 n=711、closed_pl=4,649.44 SGD（复算差值 +0.0000）；live_101 n=645/PF 1.6822 可结论；live_small_001 n=66 不结论；L2 无回测数字 | [x] |
 | F3-4 | P2 | **R2 高影响事件期降级：降级为书面规则 + 字段预留**。无外部经济日历 feed、无 `.env`/token，本期不模拟事件日 P&L、不编造滑点；手册含预锁/恢复倍率表（0.0/0.5/1.0）与预留字段，未来由 `status=active` 日历行驱动 | `data/processed/rules/r2_event_downgrade.md`；`config/event_calendar.csv` schema 占位 | 规则手册与字段预留成文；明确休眠状态；待日历数据源接入后再产出对比表 | [!] |
-| F3-5 | — | R3 回撤熔断评估器（闭合 P&L 序列层面反事实缩放，无外部行情）：R3-a 连亏 N 笔减半（N=3/5）、R3-b 回撤超毛盈利 5%/10% 减半、R3-c 币种组连亏 3 笔冻结；按 `(account_group, profile)` 子序列模拟，不交错拼接；倍数只缩放历史 P&L | `data/processed/rules/r3_drawdown_breaker.csv`（12 行）+ `r3_trigger_log.csv`（549 条）+ `r3_drawdown_breaker_summary.md` | 基线 live_101 最大回撤 3,811.49 SGD、最长连亏 110；变体触发次数/回撤压缩成文；摘要声明 ΔP&L 为机械压缩值、非收益预期；无权益净值曲线（F1-3 阻塞保留） | [x] |
+| F3-5 | — | R3 回撤熔断评估器（闭合 P&L 序列层面反事实缩放，无外部行情）：R3-a 连亏 N 笔减半（N=3/5）、R3-b 回撤超毛盈利 5%/10% 减半、R3-c 币种组连亏 3 笔冻结；按 `(account_group, profile)` 子序列模拟，不交错拼接；倍数只缩放历史 P&L | `data/processed/rules/r3_drawdown_breaker.csv`（12 行）+ `r3_trigger_log.csv`（119 条）+ `r3_drawdown_breaker_summary.md` | 基线 live_101 最大回撤 552.37 SGD、最长连亏 9；变体触发次数/回撤压缩成文；摘要声明 ΔP&L 为机械压缩值、非收益预期；无权益净值曲线（F1-3 阻塞保留） | [x] |
 | F3-6 | — | 样本内外切分：样本内 2026-10-22 → 11-30 调参，样本外 12-01 → 至今验证；规则参数不得使用样本外信息拟合 | `reports/rules/validation_split.md` + `data/processed/rules/validation_split.csv`（228 行）+ `scripts/build_validation_split.py`（接入 `run_pipeline.sh` ⑧f） | 每份规则对比表分别给出样本内/样本外两行数字；过拟合规则被标注 | [x] |
 
 **DoD（G2/G3）**：`run_pipeline.sh` 全流程通过；R1-L1、R2、R3 三份规则对比表齐全（R1-L2 仅可行性结论）；样本外验证结论成文（采纳 / 不采纳 / 继续观察三选一）。
@@ -372,7 +372,7 @@ DeepLogTrace/
 | D2-1 | `realized_pl` = SGD 金额；OANDA 1 unit ≈ 1 SGD；不与 `pips` 混用 | `all_trades.parquet`、全部汇总表 |
 | D2-2 | 101 组 `units=10000` = 10,000 SGD 仓位规模（含 2,500/5,000 等手数变体） | `units` 列；`account_group_summary.csv` |
 | D2-3 | 001 组为 **live_small_001 真金小额仓**（units 1/2/4/1,000 混合），非模拟仓；与 101 组 P&L 禁止直接相加 | `account_group` 字段；分组汇总分列展示 |
-| D2-4 | ACTIVE 浮动不计入总 P&L 与胜率分母：`closed_pl`（TP/SL 闭合，合计 51,865.54 SGD）为正式口径；`floating_pl`（1,912.58 SGD）单列描述；回测仅用闭合样本 | `closed_pl` / `floating_pl` / `is_active`；校验器勾稽差 >1 SGD 判 FAIL |
+| D2-4 | ACTIVE 浮动不计入总 P&L 与胜率分母：`closed_pl`（TP/SL 闭合，合计 4,649.44 SGD）为正式口径；`floating_pl`（65.75 SGD）单列描述；回测仅用闭合样本 | `closed_pl` / `floating_pl` / `is_active`；校验器勾稽差 >1 SGD 判 FAIL |
 
 > D2 已关闭：**F0-3、F1-2 解除阻塞并完成**。后续仅余口径增强项：权益回撤百分比需资金曲线（F1-3 后续）；564 行 SL/TP 价缺失待排查。
 
@@ -388,7 +388,7 @@ DeepLogTrace/
 
 ### F1 数据底座止血
 - [x] F1-1 修复连败统计 bug（Q1）— 连败 28/34/38/30，独立复算一致；最长连败 profile3 38 笔（日元系 SL 集中，10/30→11/02，合计 -2,236.99）
-- [x] F1-2 账户分组与 ACTIVE 口径清洗（Q2/Q10；闭合 51,865.54 + 浮动 1,912.58 SGD；校验器勾稽）
+- [x] F1-2 账户分组与 ACTIVE 口径清洗（Q2/Q10；闭合 4,649.44 + 浮动 65.75 SGD；校验器勾稽）
 - [!] F1-3 回撤双口径输出（Q3；闭合金额 + 含浮动金额 + 占毛利百分比已交付；权益百分比待资金曲线）
 - [x] F1-4 老日志排查 + shadow 日志全量接入（Q4/D4；`parse_shadow_logs.py`；9,532 行事件；41 文件对账；老 fx_bot 0 行根因＝目录错指 + 管道正则未命中，5 空文件为次因）
 - [x] F1-5 `validate_dataset.py` 质量校验（当前 0 FAIL / 6 WARN；脏数据注入验证 3 FAIL / exit 1）
@@ -398,7 +398,7 @@ DeepLogTrace/
 - [x] F1-9 shadow 产物对账摘要（D4；`reconciliation.csv` 41 文件逐行对账；JSONL 3,346 行 100%、快照 4/4、文本未命中行按原因分桶，无静默丢弃）
 
 ### F2 MC × 实盘全量对齐
-- [x] F2-1 修复 `mc_trade_full_analysis.py`（Q7；exit 0，9,051 笔全部 MATCHED）
+- [x] F2-1 修复 `mc_trade_full_analysis.py`（Q7；exit 0，845 笔全部 MATCHED）
 - [x] F2-2 抽出共享对齐引擎 `mc_alignment_core.py`（Q6；6/6 单测通过，双脚本逐列零差异）
 - [x] F2-3 品种归一化映射落地 + 覆盖统计（Q11；MATCHED 100%，NO_PAIR/NO_PRIOR 均 0）
 - [x] F2-4 信号年龄字段（中位 8.28h；`summary_signal_age.csv`）
@@ -408,10 +408,10 @@ DeepLogTrace/
 ### F3 流水线自动化 + 规则回测（D3：F3-1 先行，与 F4 穿插）
 - [x] F3-0 规则数据源准备：`config/instrument_groups.csv` 五组派生表；`event_calendar.csv` schema 占位 + README 降级方案；R1-L2 可行性书面结论（P1/P2；缺 token/K 线/.env，不出高频数字）
 - [x] F3-1 `run_pipeline.sh` 一键管线（含 shadow 对账存在性守卫，G2；实跑 exit 0；单测 6/6）
-- [x] F3-2 周报生成器（`build_weekly_report.py`；`reports/weekly/2026-W48.md` + 附表；本周 n=394、胜率 54.57%、closed_pl=508.96 SGD 有限参考档）
-- [x] F3-3 R1-L1 闭合样本方向/置信过滤规则对比（P1；`r1_direction_filter.csv` 102 行 + 摘要；闭合 n=7,609、closed_pl=51,865.54；三档资格标注；L2 仅可行性文档）
+- [x] F3-2 周报生成器（`build_weekly_report.py`；`reports/weekly/2026-W49.md` + 附表；本周 n=81、胜率 60.49%、closed_pl=315.92 SGD 不结论档）
+- [x] F3-3 R1-L1 闭合样本方向/置信过滤规则对比（P1；`r1_direction_filter.csv` 102 行 + 摘要；闭合 n=711、closed_pl=4,649.44；三档资格标注；L2 仅可行性文档）
 - [!] F3-4 R2 事件期降级（P2；降级为书面规则手册 + 字段预留；阻塞＝无外部事件日历 feed，待数据源接入后补事件日对比表）
-- [x] F3-5 R3 回撤熔断规则评估（`r3_drawdown_breaker.csv` 12 行 + `r3_trigger_log.csv` 549 条 + 摘要；仅 P&L 序列缩放模拟，无权益净值曲线）
+- [x] F3-5 R3 回撤熔断规则评估（`r3_drawdown_breaker.csv` 12 行 + `r3_trigger_log.csv` 119 条 + 摘要；仅 P&L 序列缩放模拟，无权益净值曲线）
 - [x] F3-6 样本内外切分验证（G3；`build_validation_split.py`；样本内 n=569 / 样本外 n=142，7 张规则表各样本内/外两行，过拟合标注 1 条，结论「继续观察」；接入管线 ⑧f）
 
 ### F4 最小可视化与服务化（D3：与 F3 穿插；核心页签不依赖规则产物）

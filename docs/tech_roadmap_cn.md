@@ -177,11 +177,11 @@ Data flows forward: Raw Logs → Parsing → Structuring → Feature Engineering
 
 **已完成项（截至 2026-12-14，产物均可由仓库根脚本复现）：**
 
-- **交易解析与闭合口径清洗**：`data/processed/ai_training_cnn/all_trades.parquet` v2，**9,051 笔 × 27 列**（2026-10-22 → 2026-12-03）；TP 5,109 / SL 2,500 / ACTIVE 1,442；闭合样本 7,609 笔。
+- **交易解析与闭合口径清洗**：`data/processed/ai_training_cnn/all_trades.parquet` v2，**845 笔 × 27 列**（2026-10-22 → 2026-12-10）；TP 471 / SL 240 / ACTIVE 134；闭合样本 711 笔。
 - **数据集校验**：`scripts/validate_dataset.py`，当前 **0 FAIL / 6 WARN**，报告 `data/processed/validation_report.json`。
 - **品种映射**：`config/instrument_map.csv` **30 个品种、五个币种组**（jpy 7 / eur 6 / gbp 5 / chf 4 / commodity 8）；交易侧 13 品种全部覆盖，对齐匹配率 MATCHED 100%。
-- **MC × 实盘全量对齐**：**9,051 笔全部 MATCHED**；明细 `data/processed/mc/mc_trade_full_report.csv`（9,051 行 × 41 列）；**12 张汇总产物**（11 张 `summary_*.csv` + `summary_counterfactual.json`）；复算校验 `verify_alignment_summaries.py` 逐值通过（容差 0.02）；抽样审计 `audit_alignment.py` **20/20 = 100%**；对齐引擎单测 **6/6 通过**（`tests/test_mc_alignment_core.py`）。
-- **口径结论（D2，2026-12-14 正式确认，定义见 `docs/SCHEMA.md` §5）**：闭合主口径 `closed_pl` 合计 **51,865.54 SGD**；1,442 笔 ACTIVE 浮动 `floating_pl` **+1,912.58 SGD** 单列，不计入合计与胜率分母；闭合胜率 **67.76% = 5,156 / 7,609**；`live_101`（8,482 笔，主力 units=10,000）与 `live_small_001`（569 笔，真金白银小额实盘，非模拟仓）两组 P&L **禁止跨组相加**。
+- **MC × 实盘全量对齐**：**845 笔全部 MATCHED**；明细 `data/processed/mc/mc_trade_full_report.csv`（845 行 × 41 列）；**12 张汇总产物**（11 张 `summary_*.csv` + `summary_counterfactual.json`）；复算校验 `verify_alignment_summaries.py` 逐值通过（容差 0.02）；抽样审计 `audit_alignment.py` **20/20 = 100%**；对齐引擎单测 **6/6 通过**（`tests/test_mc_alignment_core.py`）。
+- **口径结论（D2，2026-12-14 正式确认，定义见 `docs/SCHEMA.md` §5）**：闭合主口径 `closed_pl` 合计 **4,649.44 SGD**；134 笔 ACTIVE 浮动 `floating_pl` **+65.75 SGD** 单列，不计入合计与胜率分母；闭合胜率 **66.81% = 475 / 711**；`live_101`（733 笔，主力 units=10,000）与 `live_small_001`（112 笔，真金白银小额实盘，非模拟仓）两组 P&L **禁止跨组相加**。
 - **辅助分析产物**：`data/processed/win_sizing/`（赢面 × 仓位分层切面与反事实模拟）、离线只读看板 `reports/win_sizing_dashboard.html`。
 
 **进行中项（F3，本期主线任务）：**

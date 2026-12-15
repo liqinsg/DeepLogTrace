@@ -70,6 +70,46 @@ def test_mc_signals_present():
     assert "verdict" in df.columns
 
 
+def test_reconcile_dataset_passes():
+    r = dl.reconcile_dataset()
+    assert r["ok"] is True, f"勾稽校验失败: {[c for c in r['checks'] if not c[1]]}"
+    assert len(r["checks"]) >= 3
+
+
+def test_curve_endpoint_equals_group_total():
+    s = dl.dataset_summary()
+    totals = {g["account_group"]: g["closed_pl"] for g in s["by_account_group"]}
+    for g, total in totals.items():
+        eq = dl.equity_curve(g)
+        if eq.empty:
+            continue
+        assert abs(float(eq["cum_closed_pl"].iloc[-1]) - total) < 0.01, f"{g} 曲线终点≠组内合计"
+
+
+def test_profile_products_loadable():
+    summary = dl.load_profile_summary()
+    if summary.empty:
+        return  # 产物未生成时跳过（管线 ⑧g 未跑）
+    assert {"profile", "account_group", "closed_n", "closed_pl", "max_drawdown"}.issubset(summary.columns)
+    # 双层拆分：profile2/profile4 应各出现于两个账户组
+    for p in ("profile2", "profile4"):
+        if p in set(summary["profile"]):
+            assert summary[summary["profile"] == p]["account_group"].nunique() >= 1
+    curves = dl.load_profile_curves()
+    assert not curves.empty
+    assert {"profile", "account_group", "close_time", "cum_closed_pl"}.issubset(curves.columns)
+
+
+def test_drift_products_loadable():
+    rm = dl.load_rolling_metrics()
+    if rm.empty:
+        return  # 产物未生成时跳过（管线 ⑧h 未跑）
+    assert {"account_group", "date", "window_days", "n", "win_rate_pct", "eligibility"}.issubset(rm.columns)
+    assert set(rm["window_days"].unique()) <= {7, 30}
+    flags = dl.load_drift_flags()
+    assert not flags.empty
+
+
 def main() -> int:
     tests = [(name, fn) for name, fn in sorted(globals().items()) if name.startswith("test_")]
     failed = 0

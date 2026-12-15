@@ -26,6 +26,9 @@
 #        build_rules_drawdown_breaker.py     F3-5 R3 回撤熔断模拟
 #        build_rules_sizing.py               F3-6 仓位管理规则（赢面梯度 + 币种组冻结）
 #        build_weekly_report.py              F3-2 最新完整周周报
+#        build_validation_split.py           F3-6 样本内/外切分验证
+#        build_profile_comparison.py         #3 4-Profile 对比（双层 profile × 账户组）
+#        build_drift_monitor.py              #4 稳定性/漂移监控（描述性）
 #
 # 口径：D2 闭合样本 = is_active==False 且 exit_reason ∈ {TP,SL}；规则脚本自检
 # 基准由 all_trades.parquet 现场复算（不硬编码行数）；明细与基准不一致时脚本以
@@ -93,6 +96,8 @@ run_optional "⑧c F3-5 R3 回撤熔断模拟"      "scripts/build_rules_drawdow
 run_optional "⑧d F3-6 仓位管理规则"          "scripts/build_rules_sizing.py"
 run_optional "⑧e F3-2 周报生成器"            "scripts/build_weekly_report.py"
 run_optional "⑧f F3-6 样本内/外切分验证"      "scripts/build_validation_split.py"
+run_optional "⑧g #3 4-Profile 对比"          "scripts/build_profile_comparison.py"
+run_optional "⑧h #4 稳定性/漂移监控"          "scripts/build_drift_monitor.py"
 
 echo "########## 管线全部步骤结束 ##########"
 echo "单测（手动执行，非管线内步骤）: ./venv/bin/python tests/test_mc_alignment_core.py"
