@@ -22,6 +22,20 @@ err()  { echo -e "${RED}❌ $*${RESET}"; }
 echo -e "\n${BOLD}DeepLogTrace — Intelligent Log Analysis Platform${RESET}"
 echo "========================================================"
 
+# ── Step 0: Pull latest data from server ─────────────
+if [[ "${SKIP_PULL:-0}" == "1" ]]; then
+    warn "Skipping data pull (SKIP_PULL=1)"
+elif [[ -x "./pull_logs.sh" ]]; then
+    info "Pulling latest logs & trade data from server..."
+    if ./pull_logs.sh data; then
+        ok "Data pull complete"
+    else
+        warn "Data pull failed — continuing with existing local data"
+    fi
+else
+    warn "pull_logs.sh not found — skipping data pull"
+fi
+
 # ── Step 1: Python check ─────────────────────────────
 info "Checking Python environment..."
 if ! command -v python3 &> /dev/null; then
